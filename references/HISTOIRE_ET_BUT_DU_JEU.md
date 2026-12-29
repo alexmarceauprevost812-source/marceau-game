@@ -166,6 +166,7 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Un enclos à poules : les œufs.
 - Des cochons : la viande, pour nourrir le village.
 - **Tout passe par le magasin du village** : ce qu'on produit et ce qu'on achète.
+- **Les villages s'entraident.** Une fois qu'on contrôle un village et qu'on l'a bâti assez grand, il peut livrer des matériaux ou de la nourriture aux villages plus petits.
 
 ## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
 - le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;
@@ -182,3 +183,4 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Le magasin paie le bois et la viande en quoi : en ferraille, comme le reste ?
 - Les villageois viennent chercher le bois à pied, en charrette ou en camion ?
 - La journée du jeu finit à 18 h aujourd'hui : on l'allonge jusqu'à 20 h pour le camp ?
+- À partir de quelle grosseur un village peut-il livrer aux autres (nombre de maisons réparées, d'habitants) ? Et qui fait la livraison : des villageois à pied, une charrette, un camion ?
