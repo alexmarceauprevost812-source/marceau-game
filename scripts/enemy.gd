@@ -37,7 +37,7 @@ var sway: float = randf() * 6.0
 var smart: int = 0
 var elite: bool = false          # soldat de renfort : plus solide, mieux équipé, tire mieux
 var on_errand: bool = false      # vrai quand il court déclencher l'alarme au lieu d'attaquer
-var errand: Vector3 = Vector3.ZERO
+var errand: Array[Vector3] = []  # devant la maison, au téléphone, puis on ressort
 var flank: float = 1.0 if randf() < 0.5 else -1.0   # côté par lequel il préfère passer
 var detour_angle: float = 0.0
 var detour_hold: float = 0.0
@@ -289,15 +289,18 @@ func _physics_process(delta: float) -> void:
 
 	if on_errand:
 		# Le guetteur court vers l'alarme du village sans s'occuper du joueur
-		var to_alarm := errand - global_position
+		var to_alarm := errand[0] - global_position
 		to_alarm.y = 0.0
-		if to_alarm.length() < 1.9:
-			on_errand = false
-			errand_done.emit()
+		if to_alarm.length() < 0.35:
+			errand.remove_at(0)
+			if errand.size() == 1:
+				errand_done.emit()      # il est au téléphone ; il ressort ensuite de la maison
+			on_errand = not errand.is_empty()
 		else:
 			var run := to_alarm.normalized()
 			rotation.y = atan2(-run.x, -run.z)
-			var path := _steer(run, delta)
+			# Dehors il contourne les obstacles ; par la porte, il va tout droit
+			var path := _steer(run, delta) if errand.size() == 3 else run
 			velocity.x = path.x * speed
 			velocity.z = path.z * speed
 			move_and_slide()

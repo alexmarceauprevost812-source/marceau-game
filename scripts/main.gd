@@ -11,6 +11,7 @@ const EnemyScript := preload("res://scripts/enemy.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WeaponModels := preload("res://scripts/weapon_models.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const BlindeScript := preload("res://scripts/blinde.gd")
 const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const MapScript := preload("res://scripts/map_view.gd")
@@ -115,6 +116,7 @@ const ELITE_MODS := {
 }
 var alarm_state: Array[int] = []     # par village : 0 = calme, 1 = un guetteur court vers l'alarme, 2 = elle a sonné, 3 = évitée
 var alarm_wait: Array[float] = []
+var calls: int = 0                    # appels de renforts réussis : un sur deux envoie le blindé
 var elite_mods: Dictionary = {}      # numéro d'arme (texte) -> améliorations d'élite montées dessus
 var elite_left: int = 0              # soldats d'élite encore en vie dans la vague en cours
 var elite_dropped: bool = false
@@ -1268,13 +1270,13 @@ func _check_alarms(here: Vector3) -> void:
 		alarm_state[i] = 1
 		alarm_wait[i] = 40.0
 		var post: Vector3 = alarms[i]["pos"]
-		# Le guetteur part du côté opposé au joueur
-		var away := (post - here)
-		away.y = 0.0
-		var start := _free_spot(post + away.normalized() * 30.0 + Vector3(0, 1, 0), 0.0, 6.0)
+		# Le guetteur part du côté opposé au joueur, sur le trottoir (jamais dans une maison)
+		var away := 1.0 if post.z > here.z else -1.0
+		var start := _free_spot(Vector3(c.x - 5.0, 1.0, post.z + away * 32.0), 0.0, 2.5)
 		var runner := _make_enemy(start, true, player)
 		runner.set_meta("camp", -3)
-		runner.set("errand", post)
+		var way: Array[Vector3] = alarms[i]["way"]
+		runner.set("errand", [way[0], way[1], way[0]] as Array[Vector3])
 		runner.set("on_errand", true)
 		runner.set("speed", 4.6)
 		var tag := Label3D.new()
@@ -1288,7 +1290,7 @@ func _check_alarms(here: Vector3) -> void:
 		runner.add_child(tag)
 		runner.connect("errand_done", _sound_alarm.bind(i))
 		runner.connect("died", _on_runner_died.bind(i))
-		hud.call("show_message", "Un guetteur court vers l'alarme du village ! Arrête-le avant qu'il appelle des renforts.")
+		hud.call("show_message", "Un guetteur court vers le téléphone, dans une maison !\nArrête-le avant qu'il appelle des renforts.")
 
 
 func _on_runner_died(i: int) -> void:
@@ -1311,33 +1313,55 @@ func _sound_alarm(i: int) -> void:
 	add_child(horn)
 	horn.play()
 	get_tree().create_timer(8.0).timeout.connect(horn.queue_free)
-	hud.call("show_message", "L'ALARME SONNE ! Des renforts d'élite arrivent en camion.")
-	get_tree().create_timer(5.0).timeout.connect(_send_truck.bind(i))
+	hud.call("show_message", "L'ALARME SONNE ! Des renforts d'élite arrivent.")
+	calls += 1
+	get_tree().create_timer(5.0).timeout.connect(_send_help.bind(i, calls % 2 == 1))
 
 
-func _send_truck(i: int) -> void:
-	# Le camion entre par le bout du village le plus loin du joueur et s'arrête près du centre
+func _send_help(i: int, armored: bool) -> void:
+	# Un appel sur deux, c'est le blindé (le premier toujours) ; sinon le camion.
+	# Le véhicule entre par le bout du village le plus loin du joueur et s'arrête près du centre
 	var c: Vector3 = (world.get("VILLAGES") as Array)[i]["center"]
 	var side := -1.0 if player.global_position.z > c.z else 1.0
 	var from := c + Vector3(1.7, 0, side * 62.0)
 	var stop := c + Vector3(1.7, 0, side * 20.0)
+	if armored:
+		var tank: Node3D = BlindeScript.new()
+		tank.set("player", player)
+		tank.set("stop", c + Vector3(0, 0, side * 30.0))
+		tank.position = c + Vector3(0, 0, side * 66.0)
+		tank.connect("arrived", _unload_truck.bind(tank))
+		tank.connect("destroyed", _on_tank_destroyed)
+		add_child(tank)
+		hud.call("show_message", "UN BLINDÉ ARRIVE ! Reste à l'abri de sa tourelle.\nSon point faible : le moteur, à l'arrière. La boule de feu marche bien aussi.")
+		return
 	var truck: Node3D = world.call("make_truck", from, 0.0 if side > 0.0 else PI)
 	var drive := create_tween()
 	drive.tween_property(truck, "position", stop, 4.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	drive.tween_callback(_unload_truck.bind(stop))
+	drive.tween_callback(_unload_truck.bind(truck))
 	# Le camion repart plus tard (il disparaît quand le joueur est loin, au changement de jour)
 	get_tree().create_timer(240.0).timeout.connect(truck.queue_free)
 
 
-func _unload_truck(stop: Vector3) -> void:
+func _on_tank_destroyed() -> void:
+	ferraille += 60
+	_add_xp(100)
+	_refresh_campaign()
+	hud.call("show_message", "BLINDÉ DÉTRUIT !   +60 ferraille")
+
+
+func _unload_truck(vehicle: Node3D) -> void:
+	# Le camion se vide sur le côté, le blindé par ses portes arrière
+	var tank := vehicle.is_in_group("vehicles")
+	var out := vehicle.global_position + (vehicle.global_basis.z * 6.0 if tank else Vector3(3.5, 0, 0))
 	var count := mini(3 + day / 2, 7)
 	elite_left = count
 	elite_dropped = false
 	for k in range(count):
-		var e := _make_enemy(_free_spot(stop + Vector3(3.5, 1, 0), 1.0, 7.0), true, player, true)
+		var e := _make_enemy(_free_spot(out, 0.0, 3.0) if tank else _free_spot(out + Vector3.UP, 1.0, 7.0), true, player, true)
 		e.set_meta("camp", -3)
 		e.connect("died", _on_elite_died.bind(e))
-	hud.call("show_message", "%d soldats d'élite descendent du camion. Ils portent les meilleures améliorations." % count)
+	hud.call("show_message", "%d soldats d'élite descendent du %s. Ils portent les meilleures améliorations." % [count, "blindé" if tank else "camion"])
 
 
 func _on_elite_died(e: CharacterBody3D) -> void:
@@ -1686,6 +1710,8 @@ func open_book() -> void:
 	player.set("frozen", true)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		(e as Node).set("blind", true)
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		(v as Node).set("blind", true)
 	hud.call("show_message", "Tu ouvres le livre : un bouclier vous rend invisibles.")
 	var cam: Camera3D = player.get("camera")
 	var holder: Node3D = player.get("holder")
@@ -1754,6 +1780,9 @@ func open_book() -> void:
 		if alarm_state[i] != 0:
 			world.call("set_alarm", i, false)
 		alarm_state[i] = 0
+	# Au matin, les blindés et les épaves ont disparu
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		(v as Node).queue_free()
 	today_saved = 0
 	today_kills = 0
 	today_soldiers = 0

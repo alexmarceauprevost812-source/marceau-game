@@ -72,3 +72,7 @@ func _explode() -> void:
 		var enemy := e as Node3D
 		if enemy and enemy.global_position.distance_to(global_position) <= RADIUS:
 			enemy.call("take_damage", DAMAGE)
+	# Le blindé est gros : on mesure depuis sa coque, pas depuis son centre
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if (v as Node3D).global_position.distance_to(global_position) <= RADIUS + 1.5:
+			v.call("burn", DAMAGE)

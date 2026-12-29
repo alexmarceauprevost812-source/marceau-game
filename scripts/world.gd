@@ -51,7 +51,8 @@ var cache: Dictionary = {}
 # Endroits utiles au jeu, remplis pendant la construction
 var survivor_sites: Array[Vector3] = []   # où attend chaque survivant du pays (nombre fixe)
 var enemy_camps: Array[Dictionary] = []   # {"pos", "flag"} : camps des soldats qui volent le pays
-var alarms: Array[Dictionary] = []        # un par village : {"pos", "lamp"}
+var alarms: Array[Dictionary] = []        # un par village : {"pos", "lamp", "way" : devant la porte, puis au téléphone}
+var phone_way: Array[Vector3] = []        # chemin vers le téléphone de la dernière maison construite
 var crates: Array[Dictionary] = []        # {"pos", "kind", "model"} : caisses de ravitaillement ou de munitions
 var chests: Array[Dictionary] = []        # {"pos", "model"} : coffres à ouvrir
 var places: Array[Dictionary] = []        # {"name", "type", "pos"} : tous les lieux à découvrir
@@ -574,7 +575,7 @@ func _window(g: Node3D, pos: Vector3, yaw: float, lit: bool) -> void:
 	box(g, pos + out * 1.5, Vector3(0.05, 1.2, 0.06), frame, false, Vector3(0, yaw, 0))
 
 
-func _house(pos: Vector3, yaw: float) -> void:
+func _house(pos: Vector3, yaw: float, with_phone: bool = false) -> void:
 	# Maison de village : revêtement de couleur, toit de tôle, galerie, cheminée
 	var walls := [Color(0.88, 0.87, 0.82), Color(0.62, 0.72, 0.78), Color(0.83, 0.76, 0.5), Color(0.55, 0.26, 0.2), Color(0.6, 0.62, 0.6), Color(0.45, 0.55, 0.42)]
 	var roofs := [Color(0.16, 0.17, 0.2), Color(0.5, 0.14, 0.12), Color(0.15, 0.32, 0.24), Color(0.55, 0.57, 0.6)]
@@ -587,15 +588,19 @@ func _house(pos: Vector3, yaw: float) -> void:
 	var floors := 2 if rng.randf() < 0.4 else 1
 	var h := 3.0 * floors
 	var g := group(pos, yaw)
-	box(g, Vector3(0, 0.2, 0), Vector3(w + 0.2, 0.4, d + 0.2), concrete, false)
-	box(g, Vector3(0, 0.4 + h * 0.5, 0), Vector3(w, h, d), wall)
+	if not with_phone:
+		box(g, Vector3(0, 0.2, 0), Vector3(w + 0.2, 0.4, d + 0.2), concrete, false)
+		box(g, Vector3(0, 0.4 + h * 0.5, 0), Vector3(w, h, d), wall)
 	roof(g, Vector3(0, 0.4 + h + 1.2, 0), Vector3(w + 0.9, 2.4, d + 0.9), top, rng.randf() < 0.6)
 	box(g, Vector3(w * 0.3, 0.4 + h + 1.7, -d * 0.15), Vector3(0.7, 2.0, 0.7), mat(Color(0.4, 0.2, 0.16), 0.95), false)
 	# Porte et fenêtres de façade (la façade regarde +Z, vers la rue)
 	var front := d * 0.5 + 0.03
 	var door_x := rng.randf_range(-1.0, 1.0)
-	box(g, Vector3(door_x, 1.45, front), Vector3(1.0, 2.1, 0.08), mat(Color(0.3, 0.16, 0.1), 0.7), false)
-	box(g, Vector3(door_x, 2.55, front), Vector3(1.2, 0.1, 0.1), trim, false)
+	if with_phone:
+		_phone_room(g, w, d, h, door_x, wall)
+	else:
+		box(g, Vector3(door_x, 1.45, front), Vector3(1.0, 2.1, 0.08), mat(Color(0.3, 0.16, 0.1), 0.7), false)
+		box(g, Vector3(door_x, 2.55, front), Vector3(1.2, 0.1, 0.1), trim, false)
 	for f in range(floors):
 		var y := 2.0 + f * 3.0
 		for sx in [-1.0, 1.0]:
@@ -608,7 +613,7 @@ func _house(pos: Vector3, yaw: float) -> void:
 	# Galerie couverte
 	if rng.randf() < 0.65:
 		var pw := w * 0.75
-		box(g, Vector3(0, 0.3, front + 0.9), Vector3(pw, 0.2, 1.8), mat(Color(0.45, 0.35, 0.25), 0.9), false)
+		box(g, Vector3(0, 0.0 if with_phone else 0.3, front + 0.9), Vector3(pw, 0.2, 1.8), mat(Color(0.45, 0.35, 0.25), 0.9), false)
 		box(g, Vector3(0, 2.95, front + 0.9), Vector3(pw + 0.3, 0.12, 2.1), top, false)
 		for k in range(3):
 			box(g, Vector3(-pw * 0.5 + 0.1 + k * (pw - 0.2) * 0.5, 1.65, front + 1.7), Vector3(0.12, 2.6, 0.12), trim, false)
@@ -809,7 +814,7 @@ func _village(index: int) -> void:
 	for z in [-42.0, -28.0, -14.0, 14.0, 28.0, 42.0]:
 		var hz: float = z
 		_house(c + Vector3(13.5, 0, hz), -PI * 0.5)
-		_house(c + Vector3(-13.5, 0, hz), PI * 0.5)
+		_house(c + Vector3(-13.5, 0, hz), PI * 0.5, hz == 14.0)   # la maison du téléphone, près de la sirène
 	_house(c + Vector3(-36, 0, -12), 0.0)
 	_house(c + Vector3(36, 0, 12), PI)
 	# Bâtiments propres à chaque village
@@ -1465,7 +1470,8 @@ func _early_survivors() -> void:
 
 
 func _alarm_post(pos: Vector3) -> void:
-	# Poste d'alarme du village : poteau, sirène à pavillons, gyrophare, et téléphone d'urgence rouge
+	# La sirène du village : poteau, pavillons et gyrophare. Le téléphone qui la déclenche
+	# est dans la maison d'à côté ; un fil relie les deux.
 	var steel := mat(Color(0.35, 0.36, 0.38), 0.5, 0.7)
 	var g := group(pos, 0.0)
 	cyl(g, Vector3(0, 3.0, 0), 0.09, 6.0, steel)
@@ -1473,10 +1479,70 @@ func _alarm_post(pos: Vector3) -> void:
 		var x: float = sx
 		cyl(g, Vector3(x * 0.35, 5.7, 0), 0.26, 0.5, mat(Color(0.75, 0.72, 0.6), 0.5, 0.5), false, 0.08, Vector3(0, 0, x * PI * 0.5))
 	var lamp := box(g, Vector3(0, 6.2, 0), Vector3(0.28, 0.28, 0.28), mat(Color(0.35, 0.05, 0.05), 0.4), false)
-	box(g, Vector3(0.16, 1.35, 0), Vector3(0.22, 0.5, 0.34), mat(Color(0.8, 0.08, 0.06), 0.5), false)
-	box(g, Vector3(0.28, 1.4, 0), Vector3(0.03, 0.22, 0.07), mat(Color(0.05, 0.05, 0.05), 0.5), false)
-	sign_text(g, Vector3(0.29, 1.72, 0), "ALARME", 26, Color(1, 1, 1), PI * 0.5)
-	alarms.append({"pos": pos, "lamp": lamp})
+	var from := pos + Vector3(0, 5.2, 0)
+	var to := phone_way[0].lerp(phone_way[1], 0.34) + Vector3(0, 3.1, 0)
+	var wire := box(self, (from + to) * 0.5, Vector3(0.03, 0.03, from.distance_to(to)), mat(Color(0.04, 0.04, 0.04), 0.9), false)
+	wire.look_at_from_position((from + to) * 0.5, to, Vector3.UP)
+	alarms.append({"pos": pos, "lamp": lamp, "way": phone_way.duplicate()})
+
+
+func _phone_room(g: Node3D, w: float, d: float, h: float, door_x: float, wall: StandardMaterial3D) -> void:
+	# Maison où on peut entrer : quatre murs, une porte ouverte et, au fond, le téléphone rouge
+	const T := 0.2       # épaisseur des murs
+	const GAP := 0.75    # demi-largeur de la porte
+	var top := 3.4
+	var wood := mat(Color(0.36, 0.24, 0.15), 0.85)
+	var dark := mat(Color(0.07, 0.07, 0.08), 0.5)
+	var red := mat(Color(0.8, 0.06, 0.04), 0.35)
+	var z := d * 0.5 - T * 0.5
+	for sx in [-1.0, 1.0]:
+		var side: float = sx
+		box(g, Vector3(side * (w - T) * 0.5, top * 0.5, 0), Vector3(T, top, d), wall)
+		var edge := door_x + side * GAP
+		var wide := w * 0.5 - side * edge
+		box(g, Vector3(edge + side * wide * 0.5, top * 0.5, z), Vector3(wide, top, T), wall)
+		box(g, Vector3(edge, 1.15, z), Vector3(0.1, 2.3, T + 0.08), wood, false)
+		_window(g, Vector3(side * (w * 0.5 - T - 0.03), 2.0, 0), -side * PI * 0.5, false)
+	box(g, Vector3(0, top * 0.5, -z), Vector3(w, top, T), wall)
+	box(g, Vector3(door_x, 2.85, z), Vector3(GAP * 2.0, 1.1, T), wall)
+	box(g, Vector3(0, 0.02, 0), Vector3(w - T, 0.06, d - T), wood, false)
+	box(g, Vector3(0, top - 0.05, 0), Vector3(w, 0.1, d), mat(Color(0.8, 0.78, 0.72), 0.95))
+	if h > 3.0:
+		box(g, Vector3(0, top + (h - 3.0) * 0.5, 0), Vector3(w, h - 3.0, d), wall)
+	# La porte, ouverte vers l'intérieur
+	box(g, Vector3(door_x - GAP, 1.15, z - 0.75), Vector3(0.06, 2.2, 1.3), mat(Color(0.3, 0.16, 0.1), 0.7), false)
+	# Le téléphone rouge sur sa table, au fond, juste en face de la porte
+	var back := -d * 0.5 + 0.6
+	box(g, Vector3(door_x, 0.78, back), Vector3(1.3, 0.07, 0.65), wood)
+	for lx in [-0.55, 0.55]:
+		var x: float = lx
+		box(g, Vector3(door_x + x, 0.39, back), Vector3(0.07, 0.76, 0.55), wood, false)
+	box(g, Vector3(door_x, 0.87, back), Vector3(0.24, 0.11, 0.22), red, false)
+	cyl(g, Vector3(door_x, 0.93, back + 0.03), 0.075, 0.03, mat(Color(0.9, 0.88, 0.8), 0.4), false)
+	box(g, Vector3(door_x, 1.0, back - 0.05), Vector3(0.3, 0.05, 0.06), red, false)
+	for ex in [-0.13, 0.13]:
+		var x2: float = ex
+		box(g, Vector3(door_x + x2, 0.97, back - 0.05), Vector3(0.07, 0.07, 0.08), red, false)
+	# Au mur : la consigne des soldats et la radio
+	box(g, Vector3(door_x, 1.95, -d * 0.5 + T + 0.02), Vector3(1.5, 0.62, 0.03), dark, false)
+	sign_text(g, Vector3(door_x, 1.95, -d * 0.5 + T + 0.05), "RENFORTS\nappeler ici", 38, Color(1.0, 0.25, 0.15))
+	box(g, Vector3(door_x + 0.45, 0.93, back), Vector3(0.26, 0.24, 0.2), dark, false)
+	# Deux meubles sur les côtés, hors du passage
+	box(g, Vector3(-w * 0.5 + 0.75, 0.45, -0.6), Vector3(0.9, 0.9, 1.9), mat(Color(0.3, 0.34, 0.3), 0.95))
+	box(g, Vector3(w * 0.5 - 0.65, 0.95, -0.8), Vector3(0.6, 1.9, 1.2), wood)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.72, 0.45)
+	glow.light_energy = 1.6
+	glow.omni_range = 6.0
+	glow.distance_fade_enabled = true
+	glow.distance_fade_begin = 45.0
+	glow.distance_fade_length = 15.0
+	glow.position = Vector3(door_x, 2.7, 0)
+	g.add_child(glow)
+	box(g, Vector3(door_x, 3.0, 0), Vector3(0.16, 0.3, 0.16), mat(Color(1.0, 0.85, 0.6), 0.4, 0.0, 2.5), false)
+	# Dehors, au-dessus de la porte
+	sign_text(g, Vector3(door_x, 2.62, d * 0.5 + 0.09), "TÉLÉPHONE", 44, Color(1.0, 0.3, 0.2))
+	phone_way = [to_world(g, Vector3(door_x, 0, d * 0.5 + 2.6)), to_world(g, Vector3(door_x, 0, back + 1.0))]
 
 
 func set_alarm(index: int, on: bool) -> void:
