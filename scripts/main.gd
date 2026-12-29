@@ -25,6 +25,8 @@ const EtabliScript := preload("res://scripts/etabli.gd")
 const Decor := preload("res://scripts/decor.gd")
 const SoirScript := preload("res://scripts/soir.gd")
 const TravailScript := preload("res://scripts/travail.gd")
+const TachesScript := preload("res://scripts/taches.gd")
+const MenuTaches := preload("res://scripts/menu_taches.gd")
 const PauseScript := preload("res://scripts/pause.gd")
 const Sons := preload("res://scripts/sons.gd")
 const VillageoisScript := preload("res://scripts/villageois.gd")
@@ -110,6 +112,8 @@ var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 
 var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
+var taches: Node                 # les gens sauvés et leur tâche (scripts/taches.gd)
+var task_menu: Control            # choisir une tâche à la souris
 var pause: Control                # menu Échap (scripts/pause.gd)
 var travail: Node3D               # bûcher, piocher, clôtures, camion (scripts/travail.gd)
 var batir: Node3D                 # maisons réparées, défenses, ferme (scripts/batir.gd)
@@ -146,6 +150,9 @@ func _ready() -> void:
 	if get_tree().root.get_meta("test_mode", false):
 		save_path = "user://sauvegarde_test.json"
 		evening_auto = true
+	taches = TachesScript.new()
+	taches.set("game", self)
+	add_child(taches)
 	_load_game()
 	_setup_input()
 	_build_environment()
@@ -219,6 +226,11 @@ func _ready() -> void:
 	hud.add_child(soir)
 	soir.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	soir.visible = false
+	task_menu = MenuTaches.new()
+	task_menu.set("game", self)
+	hud.add_child(task_menu)
+	task_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	task_menu.visible = false
 	pause = PauseScript.new()
 	pause.set("game", self)
 	hud.add_child(pause)
@@ -272,7 +284,7 @@ func _setup_input() -> void:
 	_key("move_left", KEY_A)
 	_key("move_right", KEY_D)
 	_key("jump", KEY_SPACE)
-	_key("sprint", KEY_SHIFT)
+	_key("sprint", KEY_CAPSLOCK)
 	_key("reload", KEY_R)
 	_key("weapon_1", KEY_1)
 	_key("weapon_2", KEY_2)
@@ -1601,27 +1613,16 @@ func _on_ally_role(role: String, ally: CharacterBody3D) -> void:
 	_add_xp(50)
 	_gain("survivant")
 	_refresh_goals()
-	match role:
-		"equipe":
-			team += 1
-			hud.call("show_message", "Il rejoint ton équipe et combat à tes côtés.")
-		"refugie":
-			refugees += 1
-			ally.set("destination", CAMP_POS)
-			hud.call("show_message", "À l'abri : en route vers le Camp 54.")
-		"batisseur":
-			builders += 1
-			ally.set("destination", CAMP_POS)
-			hud.call("show_message", "Il part solidifier le Camp 54.")
-		"garde":
-			guards += 1
-			ally.set("destination", GUARD_POSTS[(guards - 1) % GUARD_POSTS.size()])
-			hud.call("show_message", "Il part défendre le Camp 54.")
+	ally.set_meta("person", int(taches.call("add", String(ally.get("kind")), role)))
+	_count_people()
+	ally.set("destination", _guard_post(guards - 1) if role == "garde" else CAMP_POS)
+	var who := String((taches.call("find", int(ally.get_meta("person"))) as Dictionary)["name"])
+	hud.call("show_message", "%s rejoint ton équipe et combat à tes côtés." % who if role == "equipe" else "%s : %s. En route vers le Camp 54." % [who, String(TachesScript.JOBS[role][0]).to_lower()])
 	_refresh_campaign()
 
 
 func _on_ally_arrived(role: String) -> void:
-	if role == "batisseur":
+	if role == "batisseur" and fort_built < builders:
 		_add_fortification()
 	_refresh_campaign()
 
@@ -1629,10 +1630,10 @@ func _on_ally_arrived(role: String) -> void:
 func _on_ally_died(ally: CharacterBody3D) -> void:
 	var role := String(ally.get("role"))
 	if role == "equipe":
-		team = maxi(0, team - 1)
+		_lose(ally)
 		hud.call("show_message", "Un membre de ton équipe est tombé...")
 	elif role == "garde":
-		guards = maxi(0, guards - 1)
+		_lose(ally)
 		hud.call("show_message", "Un garde du Camp 54 est tombé...")
 	else:
 		hud.call("show_message", "Un survivant est tombé... Reviens plus tard, il y en a peut-être un autre.")
@@ -1678,8 +1679,6 @@ func _build_camp() -> void:
 	# Fortifications et gardes déjà gagnés (partie reprise)
 	for i in range(builders):
 		_add_fortification()
-	for i in range(guards):
-		_spawn_member("garde", GUARD_POSTS[i % GUARD_POSTS.size()])
 
 
 func _add_fortification() -> void:
@@ -1700,12 +1699,63 @@ func _add_fortification() -> void:
 	_box(spot + Vector3(0, 1.9, 0), Vector3(3.2, 0.04, 0.04) if along_x else Vector3(0.04, 0.04, 3.2), steel, false)
 
 
-func _spawn_member(role: String, pos: Vector3) -> void:
-	# Un homme déjà sauvé (repris d'une sauvegarde) : garde ou membre de l'équipe
+func open_tasks(ally: CharacterBody3D) -> void:
+	task_menu.call("open", ally)
+
+
+func _lose(ally: CharacterBody3D) -> void:
+	taches.call("remove", int(ally.get_meta("person", -1)))
+	_count_people()
+
+
+func _count_people() -> void:
+	refugees = int(taches.call("count", "refugie"))
+	builders = int(taches.call("count", "batisseur"))
+	guards = int(taches.call("count", "garde"))
+	team = int(taches.call("count", "equipe"))
+
+
+func _guard_post(n: int) -> Vector3:
+	return GUARD_POSTS[n % GUARD_POSTS.size()] + Vector3(0, 0, 1.8) * (n / GUARD_POSTS.size())
+
+
+func sync_people() -> void:
+	# Après le journal ou une reprise : chacun est là où sa tâche le demande
+	_count_people()
+	var there: Array[int] = []
+	for a in get_tree().get_nodes_in_group("allies"):
+		if String(a.get("role")) == "":
+			continue
+		var id := int(a.get_meta("person", -1))
+		var p: Dictionary = taches.call("find", id)
+		if p.is_empty() or String(p["job"]) != String(a.get("role")):
+			(a as Node).queue_free()
+		else:
+			there.append(id)
+	var near := 0
+	var post := 0
+	for p in (taches.get("people") as Array):
+		var job := String(p["job"])
+		if job == "equipe":
+			near += 1
+			if not there.has(int(p["id"])):
+				_spawn_member(p, player.global_position + Vector3(0.5 + near, 0.2, -1.5))
+		elif job == "garde":
+			if not there.has(int(p["id"])):
+				_spawn_member(p, _guard_post(post))
+			post += 1
+	while fort_built < mini(builders, FORT_SPOTS.size()):
+		_add_fortification()
+	_refresh_campaign()
+
+
+func _spawn_member(person: Dictionary, pos: Vector3) -> void:
+	# Quelqu'un déjà sauvé : garde ou membre de l'équipe
 	var ally: CharacterBody3D = AllyScript.new()
 	ally.set("player", player)
-	ally.set("kind", "homme")
-	ally.set("role", role)
+	ally.set("kind", String(person["kind"]))
+	ally.set("role", String(person["job"]))
+	ally.set_meta("person", int(person["id"]))
 	ally.position = pos
 	add_child(ally)
 	_connect_ally(ally)
@@ -1723,7 +1773,7 @@ func _refresh_campaign() -> void:
 	elif t < 1.0:
 		phase = "Soir"
 	hud.call("set_day", "Jour %d  ·  %s  ·  %s  ·  Niveau %d%s" % [day, game_time(), phase, level(), "  ·  DÉMO" if DEMO else ""])
-	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d   ·   Ferraille : %d%s" % [refugees, builders, guards, team, ferraille, travail.call("stock_text") if travail != null else ""])
+	hud.call("set_camp", "Camp 54 : %d à l'abri · %d au travail · %d à la garde\nÉquipe : %d   ·   Ferraille : %d%s" % [refugees, int(taches.call("working")), guards, team, ferraille, travail.call("stock_text") if travail != null else ""])
 	if camp_sign:
 		camp_sign.text = "CAMP 54"
 
@@ -1979,6 +2029,7 @@ func open_book() -> void:
 	# Sauvegarde : la partie reprendra au matin du jour suivant
 	xp += 100   # une journée de plus de survie
 	travail.call("collect_all")
+	taches.call("work_day")
 	batir.call("night")
 	var report := _day_report()
 	save_game(day + 1)
@@ -1996,6 +2047,7 @@ func open_book() -> void:
 	await get_tree().create_timer(2.2).timeout
 	# Le menu du soir : journal, atelier des armes, chargeurs, puis la carte au laser
 	await soir.run(report, summary_time / 4.0 if evening_auto else 0.0)
+	sync_people()        # les tâches changées dans le journal
 	save_game(day + 1)   # avec les armes modifiées et le plan de marche
 
 	# Le matin se lève : nouvelle journée, plus dure que la précédente
@@ -2071,14 +2123,15 @@ func _day_report() -> Dictionary:
 	]
 	for title in today_villages:
 		lines.append("Village repris : %s" % title)
+	lines.append_array(taches.get("lines"))
 	lines.append_array(batir.call("report"))
 	lines.append_array([
 		"Villages libres : %d sur %d" % [freed_count(), village_state.size()],
 		"Camps ennemis détruits : %d sur %d" % [cleared_count(), camp_state.size()],
 		"Ferraille : %d   ·   Niveau %d" % [ferraille, level()],
 		"",
-		"Camp 54 : %d réfugiés," % refugees,
-		"%d bâtisseurs, %d gardes" % [builders, guards],
+		"Camp 54 : %d à l'abri," % refugees,
+		"%d au travail, %d à la garde" % [int(taches.call("working")), guards],
 		"Mon équipe : %d" % team,
 		"",
 		"La nuit, personne ne nous voit.",
@@ -2139,6 +2192,7 @@ func save_game(next_day: int, in_day: bool = false) -> void:
 		"base": [base.position.x, base.position.z] if is_instance_valid(base) else [],
 		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
+		"gens": taches.call("state"),
 		"travail": travail.call("state"), "batir": batir.call("state"),
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"), "armor": player.get("armor"), "plates": player.get("plates"),
 	}
@@ -2217,10 +2271,8 @@ func _load_game() -> void:
 	day = int(loaded.get("day", 1))
 	score = int(loaded.get("score", 0))
 	saved = int(loaded.get("saved", 0))
-	refugees = int(loaded.get("refugees", 0))
-	builders = int(loaded.get("builders", 0))
-	guards = int(loaded.get("guards", 0))
-	team = int(loaded.get("team", 0))
+	taches.call("restore", loaded)
+	_count_people()
 	xp = int(loaded.get("xp", 0))
 	ferraille = int(loaded.get("ferraille", 0))
 	if loaded.has("now"):
@@ -2275,5 +2327,4 @@ func _restore_after_start() -> void:
 		_restore_today()
 	else:
 		player.call("fill_magazines")   # reprise un matin : chargeurs pleins
-	for i in range(team):
-		_spawn_member("equipe", player.global_position + Vector3(1.5 + i, 0.2, -1.5))
+	sync_people()

@@ -47,7 +47,8 @@ func _initialize() -> void:
 	main.set("today_kills", 7)
 	main.set("found_today", {"coffres": ["viseur"]})
 	main.set("ferraille", 77)
-	main.set("refugees", 4)
+	for who in [["femme", "refugie"], ["homme", "bucheron"], ["femme", "mineur"], ["homme", "batisseur"], ["homme", "tireur"]]:
+		(main.get("taches") as Node).call("add", who[0], who[1])
 	work.set("today_planks", 9)
 	(main.get("village_state") as Array)[0] = 2
 	(town.get("built") as Dictionary)[0] = []

@@ -1,8 +1,8 @@
 extends CharacterBody3D
 # Survivant (non infecté). Au début il est en danger, attaqué par des infectés.
 # Une fois ses attaquants éliminés, le joueur décide de son rôle :
-#   femme ou enfant -> réfugié au Camp 54
-#   homme           -> équipe (suit et combat), bâtisseur (solidifie le camp) ou garde (défend le camp)
+#   enfant          -> toujours à l'abri au Camp 54
+#   homme           -> même menu de tâches que les femmes (menu_taches.gd, taches.gd)
 
 signal died
 signal recruited_changed
@@ -10,7 +10,10 @@ signal role_chosen(role: String)
 signal arrived(role: String)
 
 const MAX_HEALTH := 100.0
-const ROLE_NAMES := {"equipe": "Équipe", "refugie": "Réfugié", "batisseur": "Bâtisseur", "garde": "Garde"}
+const Taches := preload("res://scripts/taches.gd")
+const Man := preload("res://assets/travail/villageois.glb")
+const Woman := preload("res://assets/travail/villageoise.glb")
+const Gun := preload("res://assets/armes/arme_1950_mitraillette_perforee.glb")
 
 var kind: String = "homme"     # "homme", "femme" ou "enfant"
 var role: String = ""          # "" tant qu'il attend d'être sauvé
@@ -24,6 +27,9 @@ var attackers: Array = []
 var shoot_timer: float = 0.0
 var label: Label3D
 var body: Node3D
+var anim: AnimationPlayer      # modèle de l'autre Claude ; aucun encore pour l'enfant
+var gun: Node3D
+var greeting: float = 0.0
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
@@ -38,33 +44,75 @@ func _ready() -> void:
 
 	body = Node3D.new()
 	add_child(body)
+	if kind != "enfant":
+		_dress()
+	else:
+		_box_child()
+	_make_label()
+
+
+func _box_child() -> void:
 	var dark := _mat(Color(0.12, 0.12, 0.14))
 	var skin := _mat(Color(0.75, 0.6, 0.5))
 	var hair := _mat(Color(0.2, 0.12, 0.06))
 	var cloth := _mat(Color(0.15, 0.3, 0.6))
-	if kind == "femme":
-		cloth = _mat(Color(0.55, 0.25, 0.4))
-	elif kind == "enfant":
-		cloth = _mat(Color(0.85, 0.7, 0.2))
+	cloth = _mat(Color(0.85, 0.7, 0.2))
 	_part(Vector3(0, 0.1, 0), Vector3(0.6, 0.8, 0.35), cloth)
 	_part(Vector3(0, 0.7, 0), Vector3(0.28, 0.3, 0.28), skin)
 	_part(Vector3(-0.16, -0.5, 0), Vector3(0.2, 0.8, 0.25), dark)
 	_part(Vector3(0.16, -0.5, 0), Vector3(0.2, 0.8, 0.25), dark)
 	_part(Vector3(-0.4, 0.1, 0), Vector3(0.15, 0.75, 0.2), cloth)
 	_part(Vector3(0.4, 0.1, 0), Vector3(0.15, 0.75, 0.2), cloth)
-	if kind == "homme":
-		_part(Vector3(0, 0.86, 0), Vector3(0.34, 0.1, 0.34), cloth)          # casquette
-		_part(Vector3(0.22, 0.15, -0.35), Vector3(0.07, 0.1, 0.7), dark)     # fusil
-	else:
-		_part(Vector3(0, 0.86, 0.02), Vector3(0.32, 0.1, 0.34), hair)        # cheveux
-		if kind == "femme":
-			_part(Vector3(0, 0.6, 0.15), Vector3(0.3, 0.45, 0.06), hair)
-			_part(Vector3(0, -0.3, 0), Vector3(0.62, 0.4, 0.4), cloth)       # jupe
-	if kind == "enfant":
-		# Plus petit : on réduit le corps et on le repose au sol
-		body.scale = Vector3.ONE * 0.62
-		body.position.y = -0.34
+	_part(Vector3(0, 0.86, 0.02), Vector3(0.32, 0.1, 0.34), hair)        # cheveux
+	# Plus petit : on réduit le corps et on le repose au sol
+	body.scale = Vector3.ONE * 0.62
+	body.position.y = -0.34
 
+
+
+func _dress() -> void:
+	# Le modèle regarde vers +Z, le survivant marche vers -Z
+	var model := (Woman if kind == "femme" else Man).instantiate() as Node3D
+	body.add_child(model)
+	model.rotation.y = PI
+	model.position.y = -0.9
+	anim = model.get_node("AnimationPlayer") as AnimationPlayer
+	anim.process_mode = Node.PROCESS_MODE_ALWAYS      # il salue pendant que le menu est ouvert
+	anim.play("repos")
+	var at := BoneAttachment3D.new()
+	(model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D).add_child(at)
+	at.bone_name = "arme"
+	gun = Gun.instantiate() as Node3D
+	at.add_child(gun)
+	gun.rotation.x = PI * 0.5
+	gun.position = Vector3(0, -0.08, 0.092)
+	var build := gun.get_node("AnimationPlayer") as AnimationPlayer
+	build.play("assemblage")
+	build.advance(build.get_animation("assemblage").length)
+	build.stop(true)
+	gun.visible = role == "equipe" or role == "garde"
+
+
+func greet() -> void:
+	# Il se tourne vers le joueur et le salue
+	greeting = 1.6
+	var to := player.global_position - global_position
+	rotation.y = atan2(-to.x, -to.z)
+	anim.play("saluer", 0.2)
+	anim.queue("repos")
+
+
+func _animate(delta: float) -> void:
+	if anim == null:
+		return
+	greeting = maxf(0.0, greeting - delta)
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var clip := "course" if speed > 3.0 else ("marche" if speed > 0.2 else "repos")
+	if (greeting <= 0.0 or speed > 0.2) and anim.current_animation != clip:
+		anim.play(clip, 0.2)
+
+
+func _make_label() -> void:
 	label = Label3D.new()
 	label.position = Vector3(0, 1.4 if kind != "enfant" else 0.75, 0)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -111,7 +159,10 @@ func choose(new_role: String) -> void:
 	if role != "":
 		return
 	role = new_role
+	greeting = 0.0
 	recruited = role == "equipe"
+	if gun != null:
+		gun.visible = role == "equipe" or role == "garde"
 	health = MAX_HEALTH
 	travel_time = 0.0
 	role_chosen.emit(role)
@@ -142,10 +193,11 @@ func _physics_process(delta: float) -> void:
 		health = minf(MAX_HEALTH, health + 3.0 * delta)
 		_fight(delta)
 	else:
-		label.text = "%s : en route vers le Camp 54" % ROLE_NAMES[role]
+		label.text = "%s : en route vers le Camp 54" % Taches.JOBS[role][0]
 		label.modulate = Color(0.5, 1.0, 0.6)
 		_walk_to_camp(delta)
 	move_and_slide()
+	_animate(delta)
 
 
 func wants_answer() -> bool:
@@ -160,19 +212,13 @@ func _wait_for_rescue() -> void:
 		return
 	label.modulate = Color(1, 0.9, 0.3)
 	var near: bool = is_instance_valid(player) and global_position.distance_to(player.global_position) < 3.5
-	if kind == "homme":
-		label.text = "Merci !\nE : équipe · B : bâtir le camp · G : garder le camp"
-		if near:
-			if Input.is_action_just_pressed("interact"):
-				choose("equipe")
-			elif Input.is_action_just_pressed("role_build"):
-				choose("batisseur")
-			elif Input.is_action_just_pressed("role_guard"):
-				choose("garde")
-	else:
-		label.text = "Merci !\nE : envoyer au Camp 54"
-		if near and Input.is_action_just_pressed("interact"):
+	label.text = "Merci !\nE : %s" % ("envoyer au Camp 54" if kind == "enfant" else "lui parler")
+	if near and Input.is_action_just_pressed("interact"):
+		if kind == "enfant":
 			choose("refugie")
+		else:
+			player.set("busy_at", Time.get_ticks_msec())
+			get_parent().call("open_tasks", self)
 
 
 func _walk_to_camp(delta: float) -> void:
@@ -263,7 +309,7 @@ func take_damage(amount: int, _hit_pos: Vector3 = Vector3.ZERO) -> void:
 	if health <= 0.0:
 		return
 	# En route vers le camp, on le laisse passer
-	if role == "refugie" or role == "batisseur" or (role == "garde" and not at_post):
+	if role != "" and role != "equipe" and not at_post:
 		return
 	# Tant qu'il attend d'être sauvé, il encaisse peu : ça laisse le temps d'arriver
 	var real: float = float(amount) if role != "" else 1.0

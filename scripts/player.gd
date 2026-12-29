@@ -12,7 +12,8 @@ const FireballScript := preload("res://scripts/fireball.gd")
 const WALK_SPEED := 5.5
 const SPRINT_SPEED := 8.5
 const MoveModel := preload("res://assets/armes/mouvement_fps.glb")
-const FAST_SPEED := 11.5         # sprint : deux appuis rapides sur Maj
+const FAST_SPEED := 11.5         # sprint : deux appuis rapides sur Caps Lock
+const STOP_RUN := 0.6             # arrêté plus longtemps que ça : on repart en marchant
 const DOUBLE_TAP := 0.35         # temps maximum entre les deux appuis
 const AIM_FOV := 52.0            # viser sans lunette
 const MAGICS: Array[String] = ["fire", "water", "heart", "camp"]
@@ -97,13 +98,16 @@ var plate_anim: AnimationPlayer
 var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
 var magic: String = "fire"           # la magie lancée avec E ; X en choisit une autre
 var busy_at: int = -1000             # dernier moment où E a servi à répondre à un survivant
-var sprint_ago: float = 9.0          # temps depuis le dernier appui sur Maj
+var sprint_ago: float = 9.0          # temps depuis le dernier appui sur Caps Lock
 var fast: bool = false               # vrai pendant le sprint (double appui)
 # --- Visée (clic droit tenu) : par la mire de l'arme, ou dans une lunette
 var aim: float = 0.0                 # 0 = arme à la hanche, 1 = œil dans la mire
 var scoped: bool = false             # vrai quand on voit à travers la lunette
 var hold_aim: bool = false           # pour les tests : comme si on tenait le clic droit
 var breath: float = BREATH
+var holding_breath: bool = false     # Caps Lock dans la lunette
+var pace: int = 0                    # allure choisie avec Caps Lock : 0 marche, 1 course, 2 sprint
+var idle: float = 0.0                # temps passé sans bouger
 var aim_clock: float = 0.0
 var sway: Vector2 = Vector2.ZERO     # tremblement ajouté à la caméra
 var scope_told: bool = false
@@ -726,7 +730,7 @@ func _select(index: int) -> void:
 		rest_anim.advance(rest_anim.get_animation("tir").length)
 	if weapons[current].has("scope") and not scope_told and hud:
 		scope_told = true
-		get_tree().create_timer(2.5).timeout.connect(hud.show_message.bind("Clic droit tenu : viser dans la lunette   ·   Maj : retenir ton souffle"))
+		get_tree().create_timer(2.5).timeout.connect(hud.show_message.bind("Clic droit tenu : viser dans la lunette   ·   Caps Lock : retenir ton souffle 3 secondes"))
 	reload_left = 0.0
 	shell_step = ""
 	cycle_left = 0.0
@@ -1017,15 +1021,19 @@ func _update_aim(delta: float) -> void:
 		camera.set_cull_mask_value(11, not scoped)   # pas d'étiquettes d'objets géantes dans la lunette
 		if hud:
 			hud.call("set_scope", scoped)
-	# Petit tremblement ; Maj retient le souffle pendant trois secondes
+	# Petit tremblement  ; un appui sur Caps Lock retient le souffle trois secondes
 	var shake := Vector2.ZERO
 	if scoped:
 		aim_clock += delta
-		var holding: bool = Input.is_action_pressed("sprint") and breath > 0.0
+		if Input.is_action_just_pressed("sprint"):
+			holding_breath = not holding_breath
+		holding_breath = holding_breath and breath > 0.0
+		var holding := holding_breath
 		breath = maxf(0.0, breath - delta) if holding else minf(BREATH, breath + delta * 0.6)
 		if not holding:
 			shake = Vector2(sin(aim_clock * 0.9), sin(aim_clock * 1.3)) * 0.0025
 	else:
+		holding_breath = false
 		breath = minf(BREATH, breath + delta * 0.6)
 	var next := sway.lerp(shake, minf(1.0, delta * 6.0))
 	if next != sway:
@@ -1049,14 +1057,21 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	# Courir vide l'endurance ; à zéro, il faut reprendre son souffle
-	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted and not scoped and aim < 0.3
-	# Maj tenu : courir. Deux appuis rapides, le deuxième tenu : sprinter, mais on s'épuise plus vite.
+	# Caps Lock est un interrupteur (décidé par Alex) : un appui pour courir, deux appuis rapides pour
+	# sprinter, un autre appui pour marcher. Viser fait une pause ; s'arrêter ou s'essouffler coupe la course.
 	sprint_ago += delta
-	if Input.is_action_just_pressed("sprint"):
-		fast = sprint_ago < DOUBLE_TAP
+	idle = idle + delta if input == Vector2.ZERO else 0.0
+	if Input.is_action_just_pressed("sprint") and not scoped:
+		if pace < 2 and sprint_ago < DOUBLE_TAP:
+			pace = 2
+		else:
+			pace = 1 if pace == 0 else 0
 		sprint_ago = 0.0
-	if not sprinting or input.y >= 0.0:
-		fast = false
+		idle = 0.0
+	if exhausted or idle > STOP_RUN:
+		pace = 0
+	var sprinting: bool = pace > 0 and input != Vector2.ZERO and not scoped and aim < 0.3
+	fast = sprinting and pace == 2 and input.y < 0.0
 	if sprinting:
 		stamina = maxf(0.0, stamina - (27.0 if fast else 16.0) * delta)
 		if stamina <= 0.0:

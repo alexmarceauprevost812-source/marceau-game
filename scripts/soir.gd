@@ -51,6 +51,7 @@ func _ready() -> void:
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
 	journal = Journal.new()
+	journal.set("people", game.get("taches"))
 	atelier = Atelier.new()
 	atelier.set("player", player)
 	atelier.set("game", game)
@@ -175,9 +176,15 @@ func switch_map() -> void:
 	_refresh()
 
 
+func _mouse(free: bool) -> void:
+	if not get_tree().root.has_meta("test_mode"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
+
+
 func _leave() -> void:
 	if step == 0:
 		journal.call("finish")
+		_mouse(false)
 	if step == 1:
 		atelier.call("close")
 	if step == 2:
@@ -213,11 +220,20 @@ func _input(event: InputEvent) -> void:
 		_refresh()
 	elif event.is_action_pressed("jump") or (event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_ENTER):
 		# Le journal : une première fois pour tout montrer, une deuxième pour tourner la page
-		if step != 0 or not bool(journal.call("finish")):
+		# (puis la page des gens, où la souris sert à changer les tâches)
+		if step != 0:
 			go = 1
+		elif not bool(journal.call("finish")):
+			if bool(journal.call("turn_page")):
+				_mouse(true)
+			else:
+				go = 1
 	elif event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_BACKSPACE:
 		if step > 0:
 			go = -1
+		elif (journal.get("sheet") as Control).visible:
+			journal.call("turn_back")
+			_mouse(false)
 	elif event.is_action_pressed("interact") or (step == 3 and event.is_action_pressed("shoot")):
 		act()
 	else:

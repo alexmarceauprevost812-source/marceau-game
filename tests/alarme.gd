@@ -94,7 +94,7 @@ func _initialize() -> void:
 	_check("bouclier : la tourelle ne tire pas", float(player.get("health")) >= life)
 	tank.set("blind", false)
 	life = player.get("health")
-	for i in range(900):
+	for i in range(1500):      # six tirs sur dix portent : on laisse le temps
 		await physics_frame
 		if float(player.get("health")) < life:
 			break

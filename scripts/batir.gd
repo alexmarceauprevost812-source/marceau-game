@@ -24,7 +24,7 @@ const TOWERS: Array[Vector3] = [Vector3(30, 0, -52), Vector3(-30, 0, 52), Vector
 const SHOT_RANGE := 75.0
 const SHOT_WAIT := 2.6
 const SHOT := 60
-const CROWD := 5                     # réfugiés qu'on voit se promener au Camp 54
+const CROWD := 8                     # réfugiés qu'on voit se promener au Camp 54
 const INCOME := {"poulailler": 5, "enclos": 8, "vache": 6}   # ferraille chaque matin, vendu au magasin
 # Où se pose chaque défense, par rapport à l'entrée nord du village
 const PLACES := {"sacs": Vector3(-6.5, 0, 6.5), "barricade": Vector3(14.5, 0, 1.0), "palissade": Vector3.ZERO, "tour": Vector3(12.0, 0, 5.0)}
@@ -48,7 +48,9 @@ var busy: bool = false
 var towers: Array[Dictionary] = []   # {"node", "foot", "top", "gun", "wait"}
 var people: Array[Node3D] = []       # les gens du village
 var camp_people: Array[Node3D] = []
+var camp_ids: Array = []             # à qui sont ces personnages (taches.gd)
 var second: float = 0.0
+var manned: int = 0                  # tours où il y a un tireur
 
 
 func _ready() -> void:
@@ -176,11 +178,41 @@ func _settle(i: int) -> void:
 
 func _camp_crowd() -> void:
 	# Les réfugiés du Camp 54, près du chantier
-	while camp_people.size() < mini(int(game.get("refugees")), CROWD):
-		var v := _villager(camp_people.size() % 2 == 0)
-		v.position = Vector3(-13.0 - camp_people.size() * 1.3, 0, 27.0 + (camp_people.size() % 2) * 2.0)
+	var here: Array = ((game.get("taches") as Node).call("at_camp") as Array).slice(0, CROWD)
+	var ids := here.map(func(p: Dictionary) -> int: return int(p["id"]))
+	if ids == camp_ids:
+		return
+	camp_ids = ids
+	for v in camp_people:
+		v.queue_free()
+	camp_people.clear()
+	for k in range(here.size()):
+		var v := _villager(String(here[k]["kind"]) == "femme")
+		v.position = Vector3(-13.0 - (k / 2) * 2.0, 0, 27.0 + (k % 2) * 2.5)
 		v.set("home", v.position)
 		camp_people.append(v)
+
+
+func next_house() -> int:
+	# La prochaine maison à réparer dans un village repris, -1 s'il n'y en a plus
+	var houses: Array = world.get("houses")
+	for i in range(houses.size()):
+		if int((game.get("village_state") as Array)[int(houses[i]["village"])]) == 2 and not repaired.has(i):
+			return i
+	return -1
+
+
+func finish_house(i: int) -> void:
+	_show_repaired(i)
+	repaired.append(i)
+
+
+func _man_towers() -> void:
+	# Une tour ne tire que si quelqu'un a la tâche « tireur d'élite »
+	manned = mini(int((game.get("taches") as Node).call("count", "tireur")), towers.size())
+	for k in range(towers.size()):
+		(towers[k]["guard"] as Node3D).visible = k < manned
+		(towers[k]["gun"] as Node3D).visible = k < manned
 
 
 func houses_done(village: int) -> int:
@@ -300,13 +332,13 @@ func _raise_tower(village: int, k: int) -> void:
 	var voice := Sons.speaker(g, 4.0, 160.0)
 	voice.position.y = 6.0
 	voice.stream = Sfx.gunshot(0.5, 70.0, 0.6)
-	towers.append({"node": g, "guard": guard, "gun": gun, "voice": voice, "wait": randf() * SHOT_WAIT,
+	towers.append({"village": village, "node": g, "guard": guard, "gun": gun, "voice": voice, "wait": randf() * SHOT_WAIT,
 		"foot": g.to_global(_vec(marks["pied_de_l_echelle"])), "top": g.to_global(_vec(marks["haut_de_l_echelle"]))})
 
 
 func _keep_watch(delta: float) -> void:
 	# Les tireurs protègent le village : l'ennemi le plus proche qu'ils voient
-	for t in towers:
+	for t in towers.slice(0, manned):
 		t["wait"] = float(t["wait"]) - delta
 		if float(t["wait"]) > 0.0:
 			continue
@@ -344,7 +376,12 @@ func strength(village: int) -> int:
 	var sum := mini(houses_done(village), 6)
 	for what in (built.get(village, []) as Array):
 		sum += int(STRENGTH[what])
-	return sum
+	# Une tour vide aide moins ; les gardes se partagent entre les villages
+	var empty := 0
+	for n in range(manned, towers.size()):
+		if int(towers[n]["village"]) == village:
+			empty += 1
+	return sum - empty + int((game.get("taches") as Node).call("guards_for", village))
 
 
 func night(sure: bool = false) -> void:
@@ -495,6 +532,7 @@ func _physics_process(delta: float) -> void:
 	if second <= 0.0:
 		second = 1.0
 		_camp_crowd()
+		_man_towers()
 	_keep_watch(delta)
 	for b in animals:
 		var node := b["node"] as Node3D

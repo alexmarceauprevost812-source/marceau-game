@@ -130,6 +130,6 @@ func _initialize() -> void:
 		_check("tirer relève l'arme", anim.current_animation == "course")
 		Input.action_release("sprint")
 		Input.action_release("move_forward")
-		await _wait(20)
+		await _wait(50)
 	print("LIEUX TERMINE")
 	quit()

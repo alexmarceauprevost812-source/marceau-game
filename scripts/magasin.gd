@@ -38,7 +38,7 @@ const RAYONS := {
 		["defense", "barricade", "Barricade de pieux", 0, {"bois": 4, "fer": 4}],
 		["defense", "palissade", "Palissade avec sa porte", 0, {"bois": 16, "fer": 8}],
 		["defense", "tour", "Tour de guet", 0, {"bois": 12, "fer": 6}],
-		["defense", "tireur", "Tour de tireur d'élite (6 au maximum)", 0, {"bois": 10, "fer": 3}],
+		["defense", "tireur", "Tour de tireur (donne la tâche le soir, au journal)", 0, {"bois": 10, "fer": 3}],
 	],
 	"FERME": [
 		["ferme", "grange", "Grange (la ferme rapporte plus)", 0, {"bois": 30}],
