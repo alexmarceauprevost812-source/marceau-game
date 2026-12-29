@@ -14,6 +14,11 @@ Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du cod
 | `decor_carte/` | Maquillage de la carte : textures et `decor.gd`. **Lire `decor_carte/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `armure/` | Plaque d'armure, animation de pose et règles. **Lire `armure/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `journal_atelier/` | Journal du soir et atelier des armes : fonds, police, maquettes. **Lire `journal_atelier/LISEZ_MOI_CLAUDE_CODE.md`** |
+| `mouvement/` | Course et sprint en vue du joueur : un seul fichier pour toutes les armes. **Lire `mouvement/LISEZ_MOI_CLAUDE_CODE.md`** |
+| `chalet_montagne/` | Le chalet caché des montagnes, sa cachette et les cinq outils spéciaux. **Lire son LISEZ_MOI** |
+| `magie_camp/` | Camp de nuit : livre de magie en main, bouclier du camp, incantation. **Lire son LISEZ_MOI** |
+| `hameau_buttes/` | Maisons bâties dans des buttes de gazon, puits et plan du hameau. **Lire son LISEZ_MOI** |
+| `outils_batir/` | `batir.py` et les textures qui servent à refaire le chalet et les maisons-buttes dans Blender |
 | `lunette/` | Réticule de la lunette et marche à suivre pour la visée. **Lire `lunette/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `voix/` | Cris de guerre |
 | `videos/` | Aperçus des animations |
