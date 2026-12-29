@@ -72,12 +72,14 @@ var piece_stock: Dictionary = {"ressort": [1], "culasse": [1], "canon": [1], "de
 var mag_stock: Array = ["normal"]                    # types de chargeurs trouvés
 const PLATE := 50.0              # solidité d'une plaque d'armure
 const MAX_LAYERS := 3            # couches sur le gilet
-const MAX_PLATES := 6            # plaques de rechange qu'on peut porter
-const PLATE_TIME := 1.1          # secondes pour glisser une plaque dans le gilet
+const MAX_PLATES := 5            # plaques de rechange qu'on peut porter
+const PLATE_TIME := 1.5          # durée de l'animation « poser_plaque »
+const PLATE_IN := 1.25           # moment où la plaque est dans la veste
 var armor: float = 0.0           # de 0 à 150 : elle prend les coups avant la santé
 var plates: int = 0
 var plate_time: float = -1.0     # plus grand que 0 : on est en train de mettre une plaque
 var plate_model: Node3D
+var plate_anim: AnimationPlayer
 var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
 var since_shot: float = 9.0                          # secondes depuis le dernier tir
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
@@ -758,8 +760,10 @@ func apply_mod(kind: String) -> String:
 		return add_piece(bits[1], int(bits[2]))
 	if kind.begins_with("plaque"):
 		# « plaque » ou « plaque_3 » : des plaques d'armure de rechange
-		if add_plates(maxi(1, int(kind.trim_prefix("plaque_")))) == 0:
-			return "Tu portes déjà %d plaques." % MAX_PLATES
+		var count := maxi(1, int(kind.trim_prefix("plaque_")))
+		if plates + count > MAX_PLATES:
+			return "Pas assez de place : %d plaques au maximum, tu en as %d." % [MAX_PLATES, plates]
+		add_plates(count)
 		_play("mag")
 		return ""
 	if kind == "mag_court":
@@ -1480,29 +1484,26 @@ func start_plate() -> bool:
 		return false
 	if plates <= 0:
 		if hud:
-			hud.call("show_message", "Plus de plaque d'armure. Cherche sur les soldats, dans les coffres ou au magasin.")
+			hud.call("show_message", "Plus de plaque d'armure.\nCherche sur les soldats, dans les coffres ou au magasin.")
 		return false
 	plate_time = 0.0
 	if plate_model == null:
 		plate_model = _build_plate()
 		camera.add_child(plate_model)
+	plate_anim.play("poser_plaque", -1.0, 0.0)
+	plate_anim.seek(0.0, true)
 	plate_model.visible = true
 	return true
 
 
 func _build_plate() -> Node3D:
-	# Le modèle de l'autre Claude s'il est là, sinon une plaque simple faite par code
-	var holder_node := Node3D.new()
-	var path := "res://assets/objets/plaque_armure.glb"
-	if ResourceLoader.exists(path):
-		holder_node.add_child((load(path) as PackedScene).instantiate())
-		return holder_node
-	var mk := WeaponModels.new()
-	mk.mats = {1: [], 2: []}
-	mk.box(holder_node, Vector3.ZERO, Vector3(0.24, 0.3, 0.018), Color(0.2, 0.23, 0.2), "steel")
-	mk.box(holder_node, Vector3(0, 0, 0.011), Vector3(0.2, 0.26, 0.006), Color(0.27, 0.3, 0.26), "poly")
-	mk.box(holder_node, Vector3(0, 0.1, 0.016), Vector3(0.12, 0.02, 0.004), Color(0.25, 0.6, 1.0), "poly", 0, Vector3.ZERO, 1.5)
-	return holder_node
+	# Les deux mains et la plaque (modèle de l'autre Claude), posés à l'endroit de la caméra
+	var model := (load("res://assets/objets/armure_fps.glb") as PackedScene).instantiate() as Node3D
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(m as MeshInstance3D).extra_cull_margin = 2.0   # sinon les bras disparaissent par moments
+	plate_anim = model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	return model
 
 
 func _update_plate(delta: float) -> void:
@@ -1510,21 +1511,20 @@ func _update_plate(delta: float) -> void:
 		start_plate()
 	if plate_time < 0.0:
 		return
+	var before := plate_time
 	plate_time += delta
-	var t := clampf(plate_time / PLATE_TIME, 0.0, 1.0)
-	# La plaque monte devant soi, puis rentre dans le gilet
-	var rise := smoothstep(0.0, 0.35, t)
-	var push := smoothstep(0.55, 0.95, t)
-	plate_model.position = Vector3(0.02, -0.55 + 0.33 * rise - 0.32 * push, -0.5 + 0.22 * push)
-	plate_model.rotation = Vector3(-0.35 + 0.6 * push, 0.25 * (1.0 - rise), 0.08)
-	if t < 1.0:
+	# On avance l'animation nous-mêmes : elle reste toujours d'accord avec les règles
+	plate_anim.seek(minf(plate_time, PLATE_TIME), true)
+	if before < PLATE_IN and plate_time >= PLATE_IN:
+		# La plaque vient de disparaître dans la veste : la couche compte
+		plates -= 1
+		armor = minf(PLATE * MAX_LAYERS, armor + PLATE)
+		_play("mag")
+		_refresh_hud()
+	if plate_time < PLATE_TIME:
 		return
 	plate_time = -1.0
 	plate_model.visible = false
-	plates -= 1
-	armor = minf(PLATE * MAX_LAYERS, armor + PLATE)
-	_play("mag")
-	_refresh_hud()
 	# Touche gardée enfoncée : on enchaîne avec la plaque suivante
 	if Input.is_action_pressed("plate") and plates > 0 and armor < PLATE * MAX_LAYERS:
 		start_plate()

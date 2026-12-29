@@ -40,10 +40,12 @@ func _initialize() -> void:
 	player.rotation.y = 0.0
 	# Touche X gardée enfoncée : les trois plaques à la suite
 	Input.action_press("plate")
-	await _wait(36)
-	await _shot("plaque")
+	await _wait(30)
+	await _shot("plaque_1")
+	await _wait(24)
+	await _shot("plaque_2")
 	_check("pas encore mise à mi-chemin", float(player.get("armor")) == 0.0 and float(player.get("plate_time")) > 0.0)
-	await _wait(200)
+	await _wait(270)
 	Input.action_release("plate")
 	_check("3 couches en gardant X enfoncé", float(player.get("armor")) == 150.0 and int(player.get("plates")) == 0 and int(player.call("layers")) == 3)
 	_check("pas de quatrième couche", int(player.call("add_plates", 1)) == 1 and not bool(player.call("start_plate")))
@@ -54,7 +56,7 @@ func _initialize() -> void:
 	player.call("take_damage", 100)
 	_check("100 de plus : armure finie, 20 sur la santé", float(player.get("armor")) == 0.0 and float(player.get("health")) == 80.0)
 	_check("une plaque de rechange", bool(player.call("start_plate")))
-	await _wait(80)
+	await _wait(100)
 	_check("remise : une couche", float(player.get("armor")) == 50.0 and int(player.get("plates")) == 0)
 	_check("plus de plaque : refusé", not bool(player.call("start_plate")))
 	# Magasin
@@ -67,9 +69,10 @@ func _initialize() -> void:
 	_check("achat d'une plaque : 20", bool(shop.call("buy")) and int(main.get("ferraille")) == 80 and int(player.get("plates")) == 1)
 	shop.call("move", 1)
 	_check("achat de trois plaques : 50", bool(shop.call("buy")) and int(main.get("ferraille")) == 30 and int(player.get("plates")) == 4)
+	_check("trois de plus : pas assez de place, rien payé", not bool(shop.call("buy")) and int(main.get("ferraille")) == 30)
 	player.call("add_plates", 9)
 	shop.call("move", 1)
-	_check("6 au maximum, rien de payé en trop", int(player.get("plates")) == 6 and not bool(shop.call("buy")) and int(main.get("ferraille")) == 30)
+	_check("5 au maximum, rien de payé en trop", int(player.get("plates")) == 5 and not bool(shop.call("buy")) and int(main.get("ferraille")) == 30)
 	shop.call("close")
 	# Un soldat d'élite en laisse toujours une
 	player.set("plates", 2)
@@ -83,6 +86,11 @@ func _initialize() -> void:
 			found = i
 	_check("le soldat d'élite laisse une plaque", found >= 0)
 	if found >= 0:
+		var spot: Vector3 = pickups[found]["pos"]
+		player.global_position = Vector3(spot.x, 1.0, spot.z + 1.8)
+		player.rotation.y = 0.0
+		await _wait(4)
+		await _shot("au_sol")
 		main.call("_take_pickup", found)
 	_check("plaque ramassée", int(player.get("plates")) == 3)
 	main.call("save_game", 2)

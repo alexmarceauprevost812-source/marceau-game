@@ -17,7 +17,8 @@ var channel_label: Label
 var saved_label: Label
 var day_label: Label
 var compass_label: Label
-var armor_label: Label
+var plate_label: Label
+var plate_icon: TextureRect
 var armor_bars: Array[ProgressBar] = []
 var camp_label: Label
 var summary_panel: ColorRect
@@ -60,7 +61,19 @@ func _ready() -> void:
 	mana_label = _label(left, "MANA 100", 16)
 	mana_bar = _bar(left, Color(0.3, 0.5, 1.0), 12)
 	# Les 3 couches d'armure, juste au-dessus de la vie
-	armor_label = _label(left, "ARMURE", 16)
+	var armor_row := HBoxContainer.new()
+	armor_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	armor_row.add_theme_constant_override("separation", 8)
+	left.add_child(armor_row)
+	_label(armor_row, "ARMURE", 16)
+	plate_icon = TextureRect.new()
+	plate_icon.texture = load("res://assets/objets/icone_plaque_armure.png")
+	plate_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	plate_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	plate_icon.custom_minimum_size = Vector2(30, 30)
+	plate_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	armor_row.add_child(plate_icon)
+	plate_label = _label(armor_row, "0 / 5", 16)
 	var layers := HBoxContainer.new()
 	layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layers.add_theme_constant_override("separation", 7)
@@ -214,7 +227,8 @@ func update_status(health: float, mana: float, weapon: Dictionary, reloading: bo
 func set_armor(armor: float, plate: float, spare: int) -> void:
 	for i in range(armor_bars.size()):
 		armor_bars[i].value = clampf(armor / plate - i, 0.0, 1.0) * 100.0
-	armor_label.text = "ARMURE   ·   %d plaque%s (X)" % [spare, "s" if spare > 1 else ""] if spare > 0 else "ARMURE"
+	plate_label.text = "%d / 5  (X)" % spare if spare > 0 else "0 / 5"
+	plate_icon.modulate.a = 1.0 if spare > 0 else 0.35
 
 
 func flash_armor() -> void:

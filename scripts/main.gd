@@ -562,9 +562,15 @@ func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color) ->
 	var node := Node3D.new()
 	node.position = pos
 	add_child(node)
-	_child_box(node, Vector3.ZERO, Vector3(0.32, 0.2, 0.22), _mat(color, 0.5, 0.3))
-	_child_box(node, Vector3(0, 0.105, 0), Vector3(0.34, 0.02, 0.24), _mat(Color(0.1, 0.1, 0.1), 0.5, 0.6))
-	_child_box(node, Vector3(0, 0, 0), Vector3(0.05, 0.21, 0.23), _mat(Color(1, 0.9, 0.3), 0.5, 0.0, 1.5))
+	if kind.begins_with("plaque"):
+		# Une plaque d'armure : le vrai modèle, un peu agrandi pour bien le voir
+		var plate_model := (load("res://assets/objets/plaque_armure.glb") as PackedScene).instantiate() as Node3D
+		plate_model.scale = Vector3.ONE * 1.5
+		node.add_child(plate_model)
+	else:
+		_child_box(node, Vector3.ZERO, Vector3(0.32, 0.2, 0.22), _mat(color, 0.5, 0.3))
+		_child_box(node, Vector3(0, 0.105, 0), Vector3(0.34, 0.02, 0.24), _mat(Color(0.1, 0.1, 0.1), 0.5, 0.6))
+		_child_box(node, Vector3(0, 0, 0), Vector3(0.05, 0.21, 0.23), _mat(Color(1, 0.9, 0.3), 0.5, 0.0, 1.5))
 	var tag := Label3D.new()
 	tag.text = label
 	tag.position = Vector3(0, 0.4, 0)
@@ -1885,7 +1891,7 @@ func _restore_after_start() -> void:
 			levels.append(int(n))
 		stock[String(piece)] = levels
 	player.set("armor", clampf(float(loaded.get("armor", 0.0)), 0.0, 150.0))
-	player.set("plates", clampi(int(loaded.get("plates", 0)), 0, 6))
+	player.set("plates", clampi(int(loaded.get("plates", 0)), 0, 5))
 	for kind in (loaded.get("acc_stock", {}) as Dictionary):
 		(player.get("acc_stock") as Dictionary)[String(kind)] = int(loaded["acc_stock"][kind])
 	if loaded.has("mag_stock"):
