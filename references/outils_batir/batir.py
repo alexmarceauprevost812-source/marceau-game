@@ -82,7 +82,8 @@ class B:
         return f
 
     def poly(s, pts, uvs=None, lisse=False):
-        return s._fin(s.bm.faces.new([s.bm.verts.new(p) for p in pts]), uvs, lisse)
+        s._fin(s.bm.faces.new([s.bm.verts.new(p) for p in pts]), uvs, lisse)
+        return s
 
     def boite(s, a, b):
         x0, x1 = sorted((a[0], b[0])); y0, y1 = sorted((a[1], b[1])); z0, z1 = sorted((a[2], b[2]))

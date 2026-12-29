@@ -18,6 +18,8 @@ Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du cod
 | `chalet_montagne/` | Le chalet caché des montagnes, sa cachette et les cinq outils spéciaux. **Lire son LISEZ_MOI** |
 | `magie_camp/` | Camp de nuit : livre de magie en main, bouclier du camp, incantation. **Lire son LISEZ_MOI** |
 | `hameau_buttes/` | Maisons bâties dans des buttes de gazon, puits et plan du hameau. **Lire son LISEZ_MOI** |
+| `heros/` | Le héros vu de dehors (capuche, jeans déchirés) : repos, marche, course, bûcher, piocher, marquer. **Lire son LISEZ_MOI** |
+| `travail_bois_mine/` | Hache, pioche, canne de peinture, sapins à abattre (au ras du sol ou à 4 pieds), billots, 2x4, roche à minerai. **Lire son LISEZ_MOI** |
 | `outils_batir/` | `batir.py` et les textures qui servent à refaire le chalet et les maisons-buttes dans Blender |
 | `lunette/` | Réticule de la lunette et marche à suivre pour la visée. **Lire `lunette/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `voix/` | Cris de guerre |
