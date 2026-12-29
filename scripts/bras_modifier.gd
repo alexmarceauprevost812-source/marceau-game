@@ -5,6 +5,7 @@ extends SkeletonModifier3D
 var camera: Node3D
 var elbow: Vector3 = Vector3(0.02, -0.62, -0.3)   # place du coude, vue de la caméra
 var thickness: float = 0.68
+var follow: float = 0.0        # 0 = coude fixe sous l'écran, 1 = l'avant-bras garde la direction du poignet animé
 
 # --- Main sur le chargeur (hors recharge)
 var gun: Node3D
@@ -60,6 +61,9 @@ func _process_modification_with_delta(delta: float) -> void:
 		hand = offset * hand
 	var target := sk.global_transform.affine_inverse() * (camera.global_transform * elbow)
 	var before := hand.origin - arm.origin
+	if follow > 0.0 and before.length() > 0.01:
+		# Sinon, quand le poignet tourne beaucoup, on voit l'intérieur creux du gant
+		target = target.lerp(hand.origin - before.normalized() * 0.6, follow)
 	var after := hand.origin - target
 	if before.length() < 0.01 or after.length() < 0.01:
 		return

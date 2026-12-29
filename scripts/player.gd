@@ -18,6 +18,7 @@ const MAX_STAMINA := 100.0
 const FIREBALL_COST := 30.0
 const HEAL_COST := 40.0
 const HOLD_POS := Vector3(0.15, -0.17, -0.3)
+const HANDGUN_HOLD := Vector3(-0.03, 0.035, -0.12)   # une arme de poing se tient plus loin et plus haut
 # Durées du sort de boule de feu (en secondes) : les mains montent, la boule grossit,
 # les mains poussent vers l'avant, puis elles redescendent
 const CAST_RISE := 0.25
@@ -34,7 +35,9 @@ const SKINS: Array[Dictionary] = [
 	{"name": "Désert", "main": Color(0.72, 0.6, 0.4), "accent": Color(0.35, 0.3, 0.2)},
 	{"name": "Or", "main": Color(0.9, 0.7, 0.15), "accent": Color(0.12, 0.1, 0.08)},
 	{"name": "Néon", "main": Color(0.1, 0.1, 0.12), "accent": Color(0.2, 1.0, 0.4)},
-	{"name": "Camouflage sapin", "main": Color(0.16, 0.26, 0.14), "accent": Color(0.3, 0.22, 0.12)},
+	{"name": "Camouflage sapin", "main": Color(0.16, 0.26, 0.14), "accent": Color(0.3, 0.22, 0.12), "camo": "foret"},
+	{"name": "Camouflage neige", "main": Color(0.82, 0.85, 0.88), "accent": Color(0.35, 0.42, 0.45), "camo": "neige"},
+	{"name": "Camouflage orange", "main": Color(0.9, 0.4, 0.08), "accent": Color(0.12, 0.12, 0.12), "camo": "orange_lexos"},
 ]
 
 var hud: Node
@@ -173,15 +176,7 @@ func _add_weapon(built: Dictionary, data: Dictionary) -> void:
 		# Modèle 3D fait par l'autre Claude : arme, mains et animations
 		data["glb"] = built["glb"]
 		data["anim"] = built["anim"]
-		data["muzzle"] = Vector3(0, 0.0, -0.47)
-		data["top"] = Vector3(0, 0.02, -0.105)
-		data["under"] = Vector3(0, -0.017, -0.345)
-		data["hold"] = Vector3(-0.015, -0.015, -0.06)
-		data["reload"] = 3.2
-		data["mag"] = 30
-		data["reserve"] = 150
-		data["range"] = 90.0
-		data["mag_suffix"] = "1940"
+		data.merge(data.get("with_glb", {}) as Dictionary, true)
 	data["ammo"] = data["mag"]
 	# Chargeurs de rechange : chacun garde ses balles. Un chargeur vidé reste en stock.
 	var spare: Array = []
@@ -219,6 +214,12 @@ func _define_weapons() -> void:
 		"kick": 0.03, "recoil": 0.01, "spread": 0.02, "bolt": false, "shell": true,
 		"muzzle": Vector3(0, 0.03, -0.43), "top": Vector3(0, 0.052, 0.03), "under": Vector3(0, -0.005, -0.23), "hold": Vector3(0.02, -0.02, -0.12), "sound": "shot_2027",
 		"tracer": Color(1.0, 0.85, 0.5),
+		# Réglages quand le modèle 3D est là
+		"with_glb": {
+			"muzzle": Vector3(0, 0.0, -0.47), "top": Vector3(0, 0.02, -0.105), "under": Vector3(0, -0.017, -0.345),
+			"hold": Vector3(-0.015, -0.015, -0.06), "reload": 3.2, "mag": 30, "reserve": 150, "range": 90.0,
+			"mag_suffix": "1940", "bench": "arme_1940_mitraillette_metal", "camo_name": "metal",
+		},
 	})
 	_add_weapon(models.build_1940(), {
 		"name": "Carabine Vétéran", "era": "1940", "damage": 60, "interval": 1.1,
@@ -241,9 +242,30 @@ func _define_weapons() -> void:
 		"muzzle": Vector3(0, 0.0, -0.54), "top": Vector3(0, 0.058, 0.12), "under": Vector3(0, -0.046, -0.2), "hold": Vector3(0.01, -0.01, -0.08), "sound": "shot_2040",
 		"tracer": Color(0.2, 0.9, 1.0),
 	})
+	# Armes de poing : un tir par clic, main gauche en soutien sous la poignée
+	var pistol := _load_glb_weapon("res://assets/armes/arme_2027_pistolet_9mm_fps.glb", false)
+	var revolver := _load_glb_weapon("res://assets/armes/arme_1960_revolver_fps.glb", false)
+	if pistol.is_empty() or revolver.is_empty():
+		return
+	_add_weapon(pistol, {
+		"name": "Pistolet Boréal 9 mm", "era": "2027", "damage": 24, "interval": 0.16,
+		"auto": false, "mag": 15, "reserve": 90, "reload": 2.3, "range": 60.0,
+		"kick": 0.03, "recoil": 0.014, "spread": 0.01, "bolt": false, "shell": true,
+		"muzzle": Vector3(0, 0, -0.19), "top": Vector3(0, 0.021, -0.05), "under": Vector3(0, -0.034, -0.146),
+		"hold": HANDGUN_HOLD, "sound": "shot_2027", "tracer": Color(1.0, 0.9, 0.6),
+		"handgun": true, "missing": ["crosse", "chargeur"], "bench": "arme_2027_pistolet_9mm", "camo_name": "pistolet",
+	})
+	_add_weapon(revolver, {
+		"name": "Revolver Vieux-Nord", "era": "1960", "damage": 62, "interval": 0.42,
+		"auto": false, "mag": 6, "reserve": 36, "reload": 3.0, "range": 80.0,
+		"kick": 0.075, "recoil": 0.04, "spread": 0.006, "bolt": false, "shell": false,
+		"muzzle": Vector3(0, 0, -0.175), "top": Vector3(0, 0.0165, -0.02), "under": Vector3(0, -0.02, -0.12),
+		"hold": HANDGUN_HOLD, "sound": "shot_1940", "tracer": Color(1.0, 0.8, 0.4),
+		"handgun": true, "drum": true, "missing": ["chargeur"], "bench": "arme_1960_revolver", "camo_name": "revolver",
+	})
 
 
-func _load_glb_weapon(path: String) -> Dictionary:
+func _load_glb_weapon(path: String, hand_on_mag: bool = true) -> Dictionary:
 	# Charge une arme 3D (fichier _fps.glb : arme + mains avec squelette + animations).
 	# Toutes les armes de ce genre ont les mêmes noms de noeuds et d'animations.
 	if not ResourceLoader.exists(path):
@@ -272,6 +294,7 @@ func _load_glb_weapon(path: String) -> Dictionary:
 			if not copies.has(original):
 				var copy := original.duplicate() as StandardMaterial3D
 				copy.set_meta("orig", copy.albedo_color)
+				copy.set_meta("orig_tex", copy.albedo_texture)
 				copies[original] = copy
 				paints.append(copy)
 			mesh.set_surface_override_material(surface, copies[original])
@@ -281,9 +304,12 @@ func _load_glb_weapon(path: String) -> Dictionary:
 		var fix := BrasModifier.new()
 		arm.add_child(fix)
 		fix.setup(camera)
-		fix.gun = gun
-		fix.anim = anim
-		fix.magazine = gun.get_node_or_null("chargeur") as MeshInstance3D
+		if not hand_on_mag:
+			fix.follow = 0.75
+		else:
+			fix.gun = gun
+			fix.anim = anim
+			fix.magazine = gun.get_node_or_null("chargeur") as MeshInstance3D
 	return {"model": root, "mats": {1: paints, 2: []}, "mag_node": null, "glb": gun, "anim": anim}
 
 
@@ -333,6 +359,11 @@ func _glb_mod(w: Dictionary, kind: String) -> void:
 			w["recoil"] = float(w["recoil"]) * 0.6
 			w["kick"] = float(w["kick"]) * 0.7
 			_attach_piece(w, "accessoires_armes", "poignee_verticale", "attache_poignee", "piece_poignee")
+		"chargeur" when w.has("handgun"):
+			# Pistolet : chargeur de poignée plus long (pas de tambour)
+			w["mag"] = int(round(float(w["mag"]) * 1.5))
+			w["base_mag"] = w["mag"]
+			w["ammo"] = w["mag"]
 		"chargeur":
 			# Sur l'arme 3D, le grand chargeur est le tambour rond
 			if not mag_stock.has("tambour"):
@@ -373,6 +404,8 @@ func attach_elite(index: int, kind: String) -> void:
 			if trigger != null and w.has("piece_detente"):
 				(w["piece_detente"] as Node3D).position = trigger.position
 			_hide_part(w, "detente")
+		"elite_crosse" when w.has("handgun"):
+			pass   # ce modèle est une crosse de mitraillette : sur une arme de poing, seuls les chiffres changent
 		"elite_crosse":
 			_attach_piece(w, "ameliorations_elite", "crosse_renforcee", "", "piece_crosse")
 			_hide_part(w, "crosse")
@@ -471,7 +504,7 @@ func add_piece(piece: String, level: int) -> String:
 func set_piece_level(index: int, piece: String, level: int) -> bool:
 	# Monte sur l'arme une pièce d'un autre niveau (il faut l'avoir trouvée)
 	var w: Dictionary = weapons[index]
-	if not (piece_stock.get(piece, []) as Array).has(level):
+	if not (piece_stock.get(piece, []) as Array).has(level) or lacks(w, piece):
 		return false
 	var old := _piece_factors(piece, int(w["levels"][piece]))
 	var new := _piece_factors(piece, level)
@@ -486,6 +519,11 @@ func set_piece_level(index: int, piece: String, level: int) -> bool:
 	return true
 
 
+func lacks(w: Dictionary, part: String) -> bool:
+	# Certaines armes n'ont pas toutes les pièces (pas de crosse sur le pistolet, un barillet fixe sur le revolver)
+	return (w.get("missing", []) as Array).has(part)
+
+
 func mag_capacity(w: Dictionary, type: String) -> int:
 	var base := float(w["base_mag"])
 	if type == "court":
@@ -498,7 +536,7 @@ func mag_capacity(w: Dictionary, type: String) -> int:
 func set_mag_type(index: int, type: String) -> bool:
 	# Change le type de chargeur : court (recharge rapide), normal, ou tambour (beaucoup de balles, lent)
 	var w: Dictionary = weapons[index]
-	if not mag_stock.has(type):
+	if not mag_stock.has(type) or lacks(w, "chargeur"):
 		return false
 	w["mag_type"] = type
 	w["mag"] = mag_capacity(w, type)
@@ -553,8 +591,15 @@ func _apply_skin(w: Dictionary, index: int) -> void:
 		for m in (mats[slot] as Array):
 			var mat := m as StandardMaterial3D
 			mat.albedo_color = skin[key] if skin.has(key) else mat.get_meta("orig")
-	# Le camouflage sapin ajoute de vraies branches sur l'arme
-	if index == 5 and not w.has("branches"):
+			if mat.has_meta("orig_tex"):
+				# Arme 3D : un camouflage est une vraie image posée sur toute l'arme
+				mat.albedo_texture = mat.get_meta("orig_tex")
+				var camo := "res://assets/armes/camo_%s_%s.jpg" % [skin.get("camo", ""), w.get("camo_name", "")]
+				if skin.has("camo") and ResourceLoader.exists(camo):
+					mat.albedo_texture = load(camo) as Texture2D
+					mat.albedo_color = mat.get_meta("orig")
+	# Le camouflage sapin ajoute de vraies branches sur l'arme (trop grosses pour une arme de poing)
+	if index == 5 and not w.has("handgun") and not w.has("branches"):
 		var branches := Node3D.new()
 		(w["model"] as Node3D).add_child(branches)
 		var top: Vector3 = w["top"]
@@ -731,6 +776,8 @@ func apply_mod(kind: String) -> String:
 		return "Pièce inconnue."
 	if mods.has(names[kind]):
 		return "Cette arme a déjà cette pièce."
+	if kind == "chargeur" and w.has("drum"):
+		return "Le revolver garde son barillet de 6 coups. Prends une autre arme en main."
 	if w.has("glb"):
 		_glb_mod(w, kind)
 		mods.append(names[kind])

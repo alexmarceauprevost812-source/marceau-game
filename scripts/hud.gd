@@ -127,7 +127,7 @@ func _ready() -> void:
 	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
 
 	# Aide (haut droite)
-	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 2 3 4 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nL livre du camp de survie (la nuit) · M carte · Échap souris", 14)
+	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 6 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nL livre du camp de survie (la nuit) · M carte · Échap souris", 14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)

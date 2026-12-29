@@ -172,6 +172,8 @@ func _setup_input() -> void:
 	_key("weapon_2", KEY_2)
 	_key("weapon_3", KEY_3)
 	_key("weapon_4", KEY_4)
+	_key("weapon_5", KEY_5)
+	_key("weapon_6", KEY_6)
 	_key("spell_heal", KEY_Q)
 	_key("spell_heart", KEY_F)
 	_key("skin", KEY_C)
@@ -420,8 +422,18 @@ func _build_tent() -> void:
 
 func _add_pickup(index: int, pos: Vector3, spin: bool) -> void:
 	var builders := ["build_smg", "build_1940", "build_2027", "build_2040"]
-	var built: Dictionary = WeaponModels.new().call(builders[index])
-	var model := built["model"] as Node3D
+	var model: Node3D
+	if index < builders.size():
+		var built: Dictionary = WeaponModels.new().call(builders[index])
+		model = built["model"] as Node3D
+	else:
+		# Arme 3D sans les mains ; son fichier commence démontée, on prend la fin du montage
+		var file := String((player.get("weapons") as Array)[index]["bench"])
+		model = (load("res://assets/armes/%s.glb" % file) as PackedScene).instantiate() as Node3D
+		var build := model.get_node("AnimationPlayer") as AnimationPlayer
+		build.play("assemblage")
+		build.seek(build.get_animation("assemblage").length, true)
+		build.free()
 	add_child(model)
 	model.position = pos
 	if spin:
@@ -478,7 +490,7 @@ func _place_pickups() -> void:
 		_add_mod_pickup(o[0], o[1], yards[i], o[2])
 	# Dans les villages : cannes de peinture et chargeurs vides
 	var villages: Array = world.get("item_spots")
-	var town := [["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_2", "Canne de peinture désert", Color(0.72, 0.6, 0.4)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_3", "Canne de peinture or", Color(0.9, 0.7, 0.15)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_4", "Canne de peinture néon", Color(0.2, 1.0, 0.4)]]
+	var town := [["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_2", "Canne de peinture désert", Color(0.72, 0.6, 0.4)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_3", "Canne de peinture or", Color(0.9, 0.7, 0.15)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_4", "Canne de peinture néon", Color(0.2, 1.0, 0.4)], ["peinture_6", "Camouflage neige", Color(0.85, 0.88, 0.9)], ["peinture_7", "Camouflage orange", Color(0.95, 0.45, 0.1)]]
 	var n := 0
 	for i in range(1, villages.size(), 2):
 		var v: Array = town[n % town.size()]
@@ -493,6 +505,14 @@ func _place_pickups() -> void:
 	for i in range(chests.size()):
 		pickups.append({"node": null, "index": -1, "pos": chests[i]["pos"], "spin": false, "mod": "coffre", "label": "le coffre", "id": next_pickup_id, "chest": i})
 		next_pickup_id += 1
+	# Les armes de poing. Numéros à part, pour ne pas décaler ceux des anciennes sauvegardes.
+	var handguns: Array = world.get("handgun_spots")
+	for i in range(mini(handguns.size(), (player.get("weapons") as Array).size() - 4)):
+		var spot: Vector3 = handguns[i]
+		_box(Vector3(spot.x, 0.4, spot.z), Vector3(0.8, 0.8, 0.8), _mat(Color(0.55, 0.55, 0.53), 0.9))
+		_add_pickup(4 + i, spot, true)
+		next_pickup_id -= 1
+		pickups[-1]["id"] = 6000 + i
 
 
 func _start_siren() -> void:
@@ -563,7 +583,7 @@ func _take_pickup(i: int) -> void:
 			return
 		var windex := int(player.get("current"))
 		if (elite_mods.get(str(windex), []) as Array).has(mod):
-			hud.call("show_message", "Cette arme a déjà cette amélioration. Change d'arme (1 2 3 4) pour la monter.")
+			hud.call("show_message", "Cette arme a déjà cette amélioration. Change d'arme (touches 1 à 6) pour la monter.")
 			return
 		_apply_elite(windex, mod)
 		hud.call("show_message", "%s monté : %s." % [ELITE_MODS[mod][0], ELITE_MODS[mod][1]])

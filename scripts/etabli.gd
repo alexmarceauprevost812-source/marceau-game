@@ -15,7 +15,8 @@ const GREEN := "#4be36a"
 const RED := "#ff5a4d"
 
 var player: Node3D
-var rows: Array = ["ressort", "culasse", "canon", "detente", "crosse", "chargeur"]
+const ALL_ROWS := ["ressort", "culasse", "canon", "detente", "crosse", "chargeur"]
+var rows: Array = ALL_ROWS     # une arme de poing a moins de pièces à changer
 var selected: int = 0
 var cooldown: float = 0.0
 var text: RichTextLabel
@@ -67,13 +68,14 @@ func open() -> void:
 	player.set("frozen", true)
 	var w := _weapon()
 	(w["model"] as Node3D).visible = false
+	rows = ALL_ROWS.filter(func(part: String) -> bool: return not bool(player.call("lacks", w, part)))
 	# L'arme 3D se monte pièce par pièce devant soi (animation « assemblage »)
 	if w.has("glb"):
-		var scene := load("res://assets/armes/arme_1940_mitraillette_metal.glb") as PackedScene
+		var scene := load("res://assets/armes/%s.glb" % w["bench"]) as PackedScene
 		if scene != null:
 			display = scene.instantiate() as Node3D
 			(player.get("camera") as Node3D).add_child(display)
-			display.position = Vector3(-0.36, -0.02, -0.72)
+			display.position = Vector3(-0.21, 0.02, -0.38) if w.has("handgun") else Vector3(-0.36, -0.02, -0.72)
 			display.rotation = Vector3(0.3, PI * 0.5, 0)
 			for m in display.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

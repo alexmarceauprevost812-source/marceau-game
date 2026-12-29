@@ -62,6 +62,7 @@ var item_spots: Array[Vector3] = []       # objets dans les villages
 var cabin_benches: Array[Vector3] = []    # établis des chalets (outils pour les armes)
 var cabin_yards: Array[Vector3] = []      # dehors, près des cordes de bois
 var weapon_spots: Array[Vector3] = []     # carabine (chalet), fusil d'assaut, fusil à impulsion
+var handgun_spots: Array[Vector3] = []    # pistolet (poste de contrôle), revolver (magasin général)
 
 
 func build() -> void:
@@ -619,6 +620,10 @@ func _village(index: int) -> void:
 	_crate(c + Vector3(5.6, 0, 7), 0.3, "ravitaillement")
 	_crate(c + Vector3(-5.6, 0, -9), -0.2, "munitions")
 	places.append({"name": title, "type": "village", "pos": c})
+	if index == 0:
+		handgun_spots.append(c + Vector3(6, 1.15, 61))      # pistolet : derrière les sacs de sable du poste de contrôle
+	elif index == 6:
+		handgun_spots.append(a_pos + Vector3(2, 1.15, 6))   # revolver : devant le magasin général
 	if index == 1:
 		weapon_spots.append(a_pos + Vector3(2, 1.15, 2))     # fusil d'assaut : sous la marquise de la station
 	elif index == 3:
