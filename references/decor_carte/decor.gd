@@ -8,6 +8,8 @@ extends RefCounted
 #   Decor.maquiller(world)               # juste après world.call("build")
 # Et dans le palier du ciel (là où sky_mat.sky_top_color change) :
 #   Decor.nuit(sky_mat, night)
+# Forêt (dans world.gd, à la place des cônes et du tronc de _forest) :
+#   Decor.sapins(self, spots)
 
 const DOSSIER := "res://assets/decor/"
 # Textures grises : la couleur choisie dans le jeu reste, la texture ajoute le grain. Valeur = clarté moyenne.
@@ -107,6 +109,99 @@ static func nuit(sky_mat: ProceduralSkyMaterial, night: float) -> void:
 	var dusk := sin(night * PI)
 	sky_mat.ground_bottom_color = Color(0.5, 0.56, 0.6).lerp(Color(0.03, 0.04, 0.07), night)
 	sky_mat.sky_cover_modulate = Color(0.55, 0.55, 0.55).lerp(Color(0.6, 0.33, 0.24), dusk * 0.7).lerp(Color(0.04, 0.05, 0.09), night * night)
+
+
+# ---------------------------------------------------------------- forêt
+
+static var _mat_vegetation: StandardMaterial3D = null
+static var _formes: Dictionary = {}
+
+
+static func vegetation() -> StandardMaterial3D:
+	# Un seul matériau pour les sapins et l'herbe : atlas avec découpe (les trous de l'image sont de vrais trous)
+	if _mat_vegetation == null:
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = texture("vegetation")
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.4
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 1.0
+		m.metallic_specular = 0.1
+		_mat_vegetation = m
+	return _mat_vegetation
+
+
+static func forme(nom: String) -> Mesh:
+	# Une forme de foret.glb : sapin_a, sapin_b, sapin_c, sapin_d, touffe_herbe, touffe_haute, roche_a, roche_b, roche_c
+	if _formes.is_empty():
+		var scene := load(DOSSIER + "foret.glb") as PackedScene
+		if scene == null:
+			return null
+		var racine := scene.instantiate()
+		var roc := StandardMaterial3D.new()
+		roc.roughness = 0.95
+		habiller(roc, "roche")
+		roc.albedo_color = Color(0.6, 0.6, 0.58)
+		for n in racine.find_children("*", "MeshInstance3D", true, false):
+			var mesh := (n as MeshInstance3D).mesh
+			mesh.surface_set_material(0, roc if String(n.name).begins_with("roche") else vegetation())
+			_formes[String(n.name)] = mesh
+		racine.free()
+	return _formes.get(nom)
+
+
+static func sapins(parent: Node3D, spots: Array[Transform3D]) -> void:
+	# Remplace les cônes : 4 sortes de sapins, tournés au hasard, dessinés d'un coup (MultiMesh)
+	var noms := ["sapin_a", "sapin_b", "sapin_a", "sapin_d", "sapin_c", "sapin_b", "sapin_d"]
+	var par_sorte := {}
+	for t in spots:
+		var cle := int(absf(t.origin.x * 13.1 + t.origin.z * 7.7))
+		var nom: String = noms[cle % noms.size()]
+		var tourne := Transform3D(t.basis.rotated(Vector3.UP, float(cle % 628) * 0.01), t.origin)
+		if not par_sorte.has(nom):
+			par_sorte[nom] = []
+		(par_sorte[nom] as Array).append(tourne)
+	for nom in par_sorte:
+		_semer(parent, forme(nom), par_sorte[nom], true)
+
+
+static func touffes(parent: Node3D, centre: Vector3, rayon: float, nombre: int, graine: int = 1, libre: Callable = Callable()) -> void:
+	# Sème de l'herbe haute autour d'un point (un chalet, un village). libre(p) -> bool permet d'éviter routes et maisons.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = graine
+	var basses: Array = []
+	var hautes: Array = []
+	for i in range(nombre):
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * rayon
+		var p := centre + Vector3(cos(a) * d, 0, sin(a) * d)
+		p.y = 0.0
+		if libre.is_valid() and not bool(libre.call(p)):
+			continue
+		var s := rng.randf_range(0.7, 1.5)
+		var t := Transform3D(Basis.from_scale(Vector3(s, s, s)).rotated(Vector3.UP, rng.randf() * TAU), p)
+		if rng.randf() < 0.25:
+			hautes.append(t)
+		else:
+			basses.append(t)
+	_semer(parent, forme("touffe_herbe"), basses, false)
+	_semer(parent, forme("touffe_haute"), hautes, false)
+
+
+static func _semer(parent: Node3D, mesh: Mesh, places: Array, ombre: bool) -> void:
+	if mesh == null or places.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = places.size()
+	for i in range(places.size()):
+		mm.set_instance_transform(i, places[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if not ombre:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mmi)
 
 
 # ---------------------------------------------------------------- en dedans

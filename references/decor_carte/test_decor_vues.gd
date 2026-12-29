@@ -18,6 +18,16 @@ func _run() -> void:
 	cam.far = 3000.0
 	main.add_child(cam)
 	cam.current = true
+	var D := preload("res://scripts/decor.gd")
+	var w: Node3D = main.get("world")
+	D.touffes(w, Vector3(-62, 0, -196), 26.0, 1100, 3)
+	D.touffes(w, Vector3(-140, 0, -170), 30.0, 1400, 4)
+	for k in range(5):
+		var r := MeshInstance3D.new()
+		r.mesh = D.forme(["roche_a", "roche_b", "roche_c"][k % 3])
+		r.position = [Vector3(-131, 0, -161), Vector3(-128, 0, -164), Vector3(-146, 0, -168), Vector3(-60, 0, -188), Vector3(-58.6, 0, -189)][k]
+		r.rotation.y = k * 1.3
+		w.add_child(r)
 	var views := [
 		["1_village_haut", Vector3(-60, 55, -10), Vector3(0, 0, -85)],
 		["2_chalet", Vector3(-52, 2.0, -192), Vector3(-70, 1.6, -200)],
