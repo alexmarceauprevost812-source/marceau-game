@@ -114,6 +114,7 @@ def emis(name,col,st):
     m=bpy.data.materials.new(name); m.use_nodes=True; p=m.node_tree.nodes['Principled BSDF']
     p.inputs['Base Color'].default_value=(*col,1); p.inputs['Emission Color'].default_value=(*col,1); p.inputs['Emission Strength'].default_value=st; return m
 def setm(o,m): o.data.materials.clear(); o.data.materials.append(m); return o
+CUL=.080; RECH='chargeur'; RACK=True; DOUILLE=True
 exec(open(f'/home/claude/arme/armes_{VAR}.py').read())
 for o in PT.values():
     o.data.shade_smooth(); o.data.set_sharp_from_angle(angle=math.radians(38))
@@ -233,18 +234,21 @@ for n,d,ro in order:
     sc=H if n=='runes_magiques' else None
     key(n,0,d,(0,ro,0),sc); key(n,f,d,(0,ro,0),sc); key(n,f+12,(0,0,0),(0,0,0),1 if sc else None); f+=6
 END=f+12
-key('culasse',END); key('culasse',END+5,(0,-.075,0)); key('culasse',END+8); LEN_A=END+20
+key('culasse',END); key('culasse',END+5,(0,-CUL,0)); key('culasse',END+8); LEN_A=END+20
 for n in ('root',): key(n,0); key(n,END+8); key(n,END+10,(0,.004,0)); key(n,LEN_A)
 hide(LEN_A); push('assemblage')
 # tir : 1 coup, bouclable en automatique (~0,17 s)
 key('root',0,rot=(0,0,0)); key('root',1,(0,-.010,.0015),rot=(1.3,0,0)); key('root',4,rot=(0,0,0))
-key('culasse',0); key('culasse',2,(0,-.080,0)); key('culasse',4)
+key('culasse',0); key('culasse',2,(0,-CUL,0)); key('culasse',4)
 key('ressort',0,sc=1); 
 for fr,s in ((0,1),(2,.25),(4,1)):
     PT['ressort'].scale=(1,s,1); PT['ressort'].keyframe_insert('scale',frame=fr)
 key('detente',0,rot=(-14,0,0)); key('detente',4,rot=(-14,0,0))
 key('flash_tir',0,sc=1,rot=(0,0,0)); key('flash_tir',1,sc=.6,rot=(0,25,0)); key('flash_tir',2,sc=H,rot=(0,25,0)); key('flash_tir',4,sc=H,rot=(0,0,0))
-key('douille',0,sc=H,rot=(0,0,0)); key('douille',1,(.01,0,0),sc=1,rot=(0,0,20)); key('douille',3,(.13,-.03,.05),sc=1,rot=(80,0,200)); key('douille',4,(.17,-.05,.04),sc=H,rot=(120,0,280))
+if DOUILLE:
+    key('douille',0,sc=H,rot=(0,0,0)); key('douille',1,(.01,0,0),sc=1,rot=(0,0,20)); key('douille',3,(.13,-.03,.05),sc=1,rot=(80,0,200)); key('douille',4,(.17,-.05,.04),sc=H,rot=(120,0,280))
+else:
+    key('douille',0,sc=H); key('douille',4,sc=H); key('chargeur',0,rot=(0,0,0)); key('chargeur',4,rot=(0,60,0))
 push('tir',linear=('culasse','ressort','douille'))
 # recharges : chargeur vide -> poche, chargeur plein, arme vers le ciel, culasse claquee a droite
 MR=Vector(P_MR); QM=eval(S_QM); DM=Vector(D_MAG)      # prise de la main sur le chargeur
@@ -257,14 +261,18 @@ def recharge(nom,combat):
         for q in range(X//3): k(72+q*3,(.003*(-1)**q,.03,.055+.004*(q%2)),(62+1.5*(-1)**q,6,8+1.2*(-1)**q))
     k(76+X,(0,.03,.04),ciel); k(80+X,(0,.018,.035),(55,6,8)); k(83+X,(0,.036,.044),(61,6,8)); k(87+X,(0,.03,.04),ciel); L=100+X; k(L,z,z)
     seq=[(0,z,1),(14,z,1),(20,tuple(DM*.10),1),(33,(-.16,-.20,-.34),1),(34,(-.16,-.20,-.34),H),(37,(-.14,-.16,-.34),H),(38,(-.14,-.16,-.34),1),(47,tuple(DM*.105),1),(52,tuple(DM*.012),1),(54,z,1),(L,z,1)]
+    if RECH=='barillet': seq=[(0,z,1),(14,z,1),(20,SORTI,1),(47,SORTI,1),(54,z,1),(L,z,1)]
     for f,d,sc in seq: key('chargeur',f,d,rot=z,sc=sc)
-    for f,sc in ((0,H),(34,H),(37,1),(L,1)): key('balle',f,sc=sc)
+    for f,sc in (((0,1),(25,1),(26,H),(38,H),(40,1),(L,1)) if RECH=='barillet' else ((0,H),(34,H),(37,1),(L,1))): key('balle',f,sc=sc)
     hand(MG,0,*HL); hand(MG,5,*HL); hand(MG,13,MR,QM)
     for f,d,sc in seq[1:-1]: hand(MG,f,MR+Vector(d),QM)
     hand(MG,57,MR,QM); hand(MG,67,*HL); hand(MG,L,*HL)
     cu=Vector(P_CU)
-    hand(MD,0,*HR); hand(MD,66+X,*HR); hand(MD,74+X,cu+Vector((.004,.004,0)),Q_CUL); hand(MD,76+X,cu,Q_CUL); hand(MD,81+X,cu+Vector((0,-.080,0)),Q_CUL); hand(MD,83+X,cu+Vector((.03,-.085,-.01)),Q_CUL); hand(MD,93+X,*HR); hand(MD,L,*HR)
-    for f,d in ((0,0),(76+X,0),(81+X,-.080),(82+X,-.080),(84+X,0),(L,0)): key('culasse',f,(0,d,0))
+    if RACK:
+        hand(MD,0,*HR); hand(MD,66+X,*HR); hand(MD,74+X,cu+Vector((.004,.004,0)),Q_CUL); hand(MD,76+X,cu,Q_CUL); hand(MD,81+X,cu+Vector((0,-CUL,0)),Q_CUL); hand(MD,83+X,cu+Vector((.03,-CUL-.005,-.01)),Q_CUL); hand(MD,93+X,*HR); hand(MD,L,*HR)
+    else:
+        hand(MD,0,*HR); hand(MD,L,*HR)
+    for f,d in (((0,0),(76+X,0),(81+X,-CUL),(82+X,-CUL),(84+X,0),(L,0)) if RACK else ((0,0),(L,0)) if RECH=='barillet' else ((0,0),(2,-CUL),(80+X,-CUL),(83+X,0),(L,0))): key('culasse',f,(0,d,0))
     for f,q in ((0,1),(76+X,1),(81+X,.25),(82+X,.25),(84+X,1),(L,1)):
         PT['ressort'].scale=(1,q,1); PT['ressort'].keyframe_insert('scale',frame=f)
     hide(L); push(nom)

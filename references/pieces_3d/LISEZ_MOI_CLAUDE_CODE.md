@@ -35,8 +35,17 @@ Aucun fichier du jeu n'a été modifié, aucun commit. Tous les .glb ont été i
 | mitraillette 1940 (bois, metal) | droit, sur le côté gauche | poignée avant (bois) ou manchon (metal) |
 | mitraillette pliante 1940 | droit, vers le bas | sur le logement du chargeur |
 | mitraillette perforée 1950 | courbe, sur le côté gauche | sous le manchon perforé |
+| pistolet 9 mm 2027 (`arme_2027_pistolet_9mm`) | dans la poignée | sous la poignée, en soutien |
+| revolver 1960 (`arme_1960_revolver`) | barillet de 6 coups | sous la poignée, en soutien |
 
 Les trois ont les mêmes noeuds : `attache_silencieux`, `attache_viseur`, `attache_poignee`, `main_gauche`, `main_droite`, `detente`, `crosse`, `chargeur`, `culasse`, `flash_tir`, `douille`.
+
+### Armes de poing : ce qui change
+- Mêmes noms d'animations (`tir`, `recharge_speciale`, `recharge_combat`, `assemblage`) et mêmes points d'attache.
+- **Semi-automatique :** jouer `tir` une fois par clic, pas en boucle.
+- **Pistolet :** le noeud `culasse` est la glissière. À la recharge elle reste ouverte puis claque en avant. Pas de noeud `crosse`.
+- **Revolver :** le noeud `chargeur` est le barillet (il sort sur le côté à la recharge, il tourne à chaque tir) et `culasse` est le chien. Pas de douille éjectée. 6 coups, pas de chargeur court ni de tambour.
+- Matériaux : `pistolet_9mm_2027`, `revolver_1960`. Camouflages : `camo_<couleur>_pistolet.png`, `camo_<couleur>_revolver.png`.
 
 ## Améliorations d'élite
 | Pièce | Où la mettre | À cacher |
