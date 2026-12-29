@@ -172,6 +172,7 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 Demande d'Alex (29 déc.) : **W** avancer, **S** reculer, **A** aller à gauche, **D** aller à droite, **Caps Lock** (Verr. Maj) pour courir.
 - Dans le jeu (branche `mon-fps`, `scripts/main.gd`), W, S, A, D sont déjà branchés comme ça.
 - La course est aujourd'hui sur **Maj** (`_key("sprint", KEY_SHIFT)`) : c'est la seule touche à changer pour Caps Lock.
+- **Caps Lock se pèse une seule fois** (Alex, 29 déc.) : un appui et le bonhomme court, pas besoin de tenir la touche. Proposé, à confirmer par Alex : un autre appui le remet à la marche, et deux appuis rapides font le sprint comme aujourd'hui.
 
 ### Sauvegarder la partie
 - Alex veut pouvoir sauvegarder sa partie. Aujourd'hui le jeu sauvegarde tout seul à la fin de chaque journée (après le journal, puis après l'atelier) : si on quitte en plein jour, la journée est perdue.
