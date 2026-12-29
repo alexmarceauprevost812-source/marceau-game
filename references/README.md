@@ -13,6 +13,7 @@ Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du cod
 | `objets_3d/` | Coffre et caisses qui s'ouvrent. **Lire `objets_3d/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `decor_carte/` | Maquillage de la carte : textures et `decor.gd`. **Lire `decor_carte/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `armure/` | Plaque d'armure, animation de pose et règles. **Lire `armure/LISEZ_MOI_CLAUDE_CODE.md`** |
+| `journal_atelier/` | Journal du soir et atelier des armes : fonds, police, maquettes. **Lire `journal_atelier/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `voix/` | Cris de guerre |
 | `videos/` | Aperçus des animations |
 | `outils_blender/` | Scripts qui ont fabriqué les modèles |

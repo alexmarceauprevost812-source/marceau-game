@@ -1,0 +1,26 @@
+{
+  "_note": "Nom à afficher pour chaque noeud des armes (fichiers .glb sans _fps). Les noeuds absents d'une arme sont simplement ignorés.",
+  "corps": "Boîtier",
+  "carcasse": "Carcasse",
+  "culasse": "Culasse",
+  "ressort": "Ressort",
+  "canon": "Canon",
+  "manchon": "Manchon",
+  "detente": "Détente",
+  "pontet": "Pontet",
+  "boitier_detente": "Boîtier de détente",
+  "crosse": "Crosse",
+  "collier": "Collier de crosse",
+  "poignee_avant": "Poignée avant",
+  "poignee_arriere": "Poignée",
+  "logement": "Logement du chargeur",
+  "chargeur": "Chargeur",
+  "mire_avant": "Mire avant",
+  "mire_arriere": "Mire arrière",
+  "runes_magiques": "Runes magiques",
+  "_cas_speciaux": {
+    "arme_2027_pistolet_9mm": {"culasse": "Glissière"},
+    "arme_1960_revolver": {"chargeur": "Barillet", "culasse": "Chien"}
+  },
+  "_a_ne_pas_afficher": ["balle", "douille", "flash_tir", "main_gauche", "main_droite", "attache_silencieux", "attache_viseur", "attache_poignee"]
+}

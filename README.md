@@ -33,7 +33,8 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 
 - Une journée de jeu dure **2 heures réelles**. Pour les démos, au début : **10 minutes**.
 - À la fin de chaque journée, on monte un camp et on fait un tour de magie : on devient **invisibles** pour tous les ennemis et les zombies. La partie se sauvegarde.
-- À ce moment-là, on peut modifier nos armes.
+- Le rapport de la journée s'écrit à la main dans un journal.
+- Ensuite, on tombe dans l'atelier des armes : on démonte chaque arme en morceaux et on la modifie avec les pièces trouvées pendant la journée, dans les coffres et sur les soldats.
 
 ## Reprendre le pays
 

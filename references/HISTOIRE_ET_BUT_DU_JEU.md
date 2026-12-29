@@ -39,6 +39,12 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 - À ce moment-là, on peut **modifier nos armes**.
 - **Pour les démos, au début : une journée = 10 minutes.** Quand le jeu sera bâti, on repassera à 2 heures.
 
+## La nuit : le journal, puis l'atelier
+
+- Le rapport de la journée s'écrit dans un **journal**, à la main.
+- Ensuite on tombe dans **l'atelier des armes**. C'est là qu'on modifie ses armes comme on veut, avec les pièces trouvées pendant la journée dans les coffres et dans l'inventaire des soldats.
+- Chaque arme se démonte en morceaux.
+
 ## L'armure
 
 - Le blindage a **3 couches**. On ramasse des plaques d'armure et on les ajoute au fur et à mesure, quand on en a besoin.
