@@ -10,6 +10,8 @@ const BackGun := preload("res://assets/armes/arme_1970_fusil_pompe.glb")
 const Camion := preload("res://scripts/camion.gd")
 const Decor := preload("res://scripts/decor.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Sons := preload("res://scripts/sons.gd")
+const Villageois := preload("res://scripts/villageois.gd")
 
 signal tick
 
@@ -358,7 +360,7 @@ func _strike(clip: String, hits: int, at: float, chips: Color, where: Vector3) -
 		await _seconds(at)
 		if float(player.get("since_hit")) < 1.0:
 			return false
-		_noise(Sfx.click(0.12, 190.0 if clip != "piocher" else 900.0), 4.0)
+		_noise(Sons.pick("pioche_roche" if clip == "piocher" else "hache_bois", 3), 2.0)
 		_chips(where, chips)
 		await _seconds(length - at)
 	return true
@@ -414,6 +416,7 @@ func mark(i: int) -> void:
 	var tree: Dictionary = (world.get("trees") as Array)[i]
 	await _begin(tree["pos"], 0.35, 1.05, "canne_peinture")
 	hero_anim.play("marquer")
+	_noise(Sons.stream("canne_peinture"), 0.0)
 	await _seconds(0.5)
 	_ring(i)
 	await _seconds(0.75)
@@ -464,13 +467,12 @@ func fell(i: int, high: bool) -> void:
 	hero_anim.play("repos", 0.3)
 	create_tween().tween_property(view, "global_transform", _view_from([Vector3(-3.6, 1.9, -4.2), Vector3(3.6, 1.9, -4.2), Vector3(-5.5, 2.0, -1.0)], Vector3(0.3, 2.4, 3.5)), 0.9).set_trans(Tween.TRANS_SINE)
 	await _seconds(0.35)
+	_noise(Sons.stream("arbre_tombe"), 4.0)      # le choc au sol arrive avec l'arbre
 	var drop := create_tween()
 	drop.tween_property(hinge, "rotation:x", -PI * 0.5 + 0.03, 1.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
 	drop.tween_property(hinge, "rotation:x", -PI * 0.5 + 0.09, 0.14).set_ease(Tween.EASE_OUT)
 	drop.tween_property(hinge, "rotation:x", -PI * 0.5 + 0.02, 0.14).set_ease(Tween.EASE_IN)
-	await _seconds(1.5)
-	_noise(Sfx.gunshot(0.9, 48.0, 0.12), 6.0)
-	await _seconds(1.0)
+	await _seconds(2.5)
 	# Ébranché et débité : il reste des billots de 8 pieds
 	pivot.queue_free()
 	stump.queue_free()
@@ -703,11 +705,33 @@ func _fetch() -> void:
 		home = [far]
 	truck.call("drive", go)
 	await truck.arrived
-	await _seconds(3.0)
-	# Les gens du village chargent tout le bois du coin
+	# Deux personnes courent au bois et reviennent avec un billot sur l'épaule
+	var team: Array = []
+	if truck.global_position.distance_to(player.global_position) < 130.0:
+		for k in range(2):
+			var v := Villageois.new()
+			v.set("player", player)
+			v.set("woman", k == 1)
+			v.set("trees", tree_near)
+			add_child(v)
+			v.global_position = Vector3(truck.global_position.x + (1.9 if at.x > truck.global_position.x else -1.9), 0, truck.global_position.z + 1.0 - k * 2.0)
+			v.call("go", at + Vector3(k * 1.2 - 0.6, 0, 0.8), "course", 4.5)
+			team.append(v)
+	await _arrive(team, 16.0)
+	# Tout le bois du coin est ramassé
 	for l in logs.duplicate():
 		if (l["pos"] as Vector3).distance_to(at) < 90.0:
 			_take_log(l)
+	for v in team:
+		var load_node := piece("bois_coupe", "billot_8_pieds")
+		load_node.scale = Vector3.ONE * 0.62
+		load_node.rotation.z = PI * 0.5
+		load_node.position = Vector3(0.10, 0.4, 0)
+		v.call("hold", "epaule_droite", load_node)
+		v.call("go", truck.global_position + truck.global_transform.basis.z * -4.2, "porter", 2.0)
+	await _arrive(team, 24.0)
+	for v in team:
+		(v as Node).queue_free()
 	truck.call("carry", "billots")
 	pile_logs.visible = not logs.is_empty()
 	await _seconds(1.0)
@@ -719,7 +743,16 @@ func _fetch() -> void:
 	truck.call("carry", "")
 	truck.global_position = PARKING
 	truck.rotation.y = PI
+	truck.call("stop_engine")
 	truck_busy = false
+
+
+func _arrive(team: Array, limit: float) -> void:
+	# Attend que tout le monde soit rendu (jamais plus que la limite)
+	var left := limit
+	while left > 0.0 and team.any(func(v: Node) -> bool: return bool(v.call("moving"))):
+		await tick
+		left -= get_physics_process_delta_time()
 
 
 func _take_log(l: Dictionary) -> void:
@@ -768,13 +801,21 @@ func state() -> Dictionary:
 	for i in marked:
 		var p: Vector3 = (world.get("trees") as Array)[i]["pos"]
 		paint.append([p.x, p.z])
-	return {"bois": bois, "fer": fer, "tools": tools, "felled": felled, "rocks": spent, "marked": paint, "cut": cut_count}
+	# Le bois pas encore rentré est compté tout de suite
+	var coming := on_board
+	for l in logs:
+		coming += int(l["planks"])
+	return {"bois": bois + coming, "fer": fer, "tools": tools, "felled": felled, "rocks": spent, "marked": paint, "cut": cut_count, "today": [today_planks, today_iron]}
 
 
 func restore(data: Dictionary) -> void:
 	bois = int(data.get("bois", 0))
 	fer = int(data.get("fer", 0))
 	cut_count = int(data.get("cut", 0))
+	if data.has("today") and (game.get("loaded") as Dictionary).has("now"):
+		# Reprise en pleine journée : le journal du soir compte aussi le matin
+		today_planks = int(data["today"][0])
+		today_iron = int(data["today"][1])
 	for t in data.get("tools", []):
 		tools.append(String(t))
 	# Dans le même ordre qu'à la coupe : les fils se reposent tout seuls, pareils

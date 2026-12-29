@@ -4,6 +4,8 @@ extends AnimatableBody3D
 
 const Model := preload("res://assets/travail/camion_village.glb")
 
+const Sons := preload("res://scripts/sons.gd")
+
 signal arrived
 
 const SPEED := 7.0
@@ -13,6 +15,8 @@ var route: Array[Vector3] = []
 var speed: float = 0.0
 var wheels: Array[Node3D] = []
 var loads: Dictionary = {}
+var engine: AudioStreamPlayer3D
+var running: bool = false      # moteur en marche (éteint à sa place)
 
 
 func _ready() -> void:
@@ -26,6 +30,8 @@ func _ready() -> void:
 		elif title.begins_with("chargement"):
 			loads[title.trim_prefix("chargement_")] = n
 	carry("")
+	engine = Sons.speaker(self, -4.0, 70.0)
+	engine.stream = Sons.stream("camion_moteur_boucle")
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.24, 2.0, 6.35)
@@ -40,11 +46,20 @@ func carry(what: String) -> void:
 		(loads[k] as Node3D).visible = k == what
 
 
+func stop_engine() -> void:
+	running = false
+	engine.stop()
+
+
 func drive(points: Array[Vector3]) -> void:
+	if not running:
+		running = true
+		engine.play()
 	route = points
 
 
 func _physics_process(delta: float) -> void:
+	engine.pitch_scale = lerpf(engine.pitch_scale, 1.0 + 0.6 * speed / SPEED, minf(1.0, delta * 4.0))
 	if route.is_empty():
 		return
 	var to := route[0] - global_position

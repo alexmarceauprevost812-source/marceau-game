@@ -6,6 +6,7 @@ signal weapon_taken(index: int)
 const WeaponModels := preload("res://scripts/weapon_models.gd")
 const BrasModifier := preload("res://scripts/bras_modifier.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Sons := preload("res://scripts/sons.gd")
 const FireballScript := preload("res://scripts/fireball.gd")
 
 const WALK_SPEED := 5.5
@@ -73,6 +74,8 @@ var kick: float = 0.0            # recul visuel de l'arme
 var recoil_recover: float = 0.0  # part du recul de la caméra qui redescend toute seule
 var move_anim: AnimationPlayer       # repos, course, course_visee, sprint, sprint_poing
 var since_hit: float = 0.0
+var step_sound: AudioStreamPlayer            # bruit des pas dans l'herbe
+var last_step: int = 0
 var dead: bool = false
 var cry_count: int = 0
 # --- Pièces à niveaux (1 gris, 2 bleu, 3 rouge, 4 or) et types de chargeurs
@@ -164,6 +167,9 @@ func _ready() -> void:
 	holder.add_child(flash_mesh)
 
 	_build_hands()
+	step_sound = AudioStreamPlayer.new()
+	step_sound.volume_db = -12.0
+	add_child(step_sound)
 	_make_sounds()
 	_define_weapons()
 	_apply_skin(weapons[2], 1)  # le fusil de 2027 commence en rouge et bleu
@@ -981,7 +987,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-mm.relative.x * sens)
 		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * sens, -1.5, 1.5)
 	elif event.is_action_pressed("ui_cancel"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_parent().call("open_pause")
 	elif event is InputEventMouseButton and event.is_pressed() and not captured:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1107,6 +1113,15 @@ func _move_clip(clip: String, pace: float) -> void:
 	move_anim.speed_scale = pace if clip != "repos" else 1.0
 	if move_anim.current_animation != clip:
 		move_anim.play(clip, 0.12 if since_shot < 0.5 else 0.25)
+	if clip == "repos":
+		return
+	# Un pas au quart et aux trois quarts de l'animation
+	var step := int(move_anim.current_animation_position / move_anim.current_animation_length * 2.0 + 0.5) % 2
+	if step != last_step:
+		last_step = step
+		step_sound.stream = Sons.pick("pas_herbe", 4)
+		step_sound.pitch_scale = randf_range(0.92, 1.08)
+		step_sound.play()
 
 
 func _update_weapon(delta: float) -> void:

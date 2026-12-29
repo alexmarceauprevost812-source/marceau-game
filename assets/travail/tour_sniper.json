@@ -1,0 +1,180 @@
+{
+ "fichier": "tour_sniper.glb",
+ "repere": "Godot : le balcon regarde vers +z ; origine au sol, au centre des pattes",
+ "hauteur_du_plancher": 4.6,
+ "hauteur_totale": 7.55,
+ "autour_du_village": {
+  "nombre": 6,
+  "rayon_propose_m": 60,
+  "formule": "angle = TAU * k / nombre ; position = centre + Vector3(sin(angle), 0, cos(angle)) * rayon ; rotation.y = angle (le balcon regarde vers dehors)"
+ },
+ "collisions": [
+  {
+   "nom": "patte",
+   "centre": [
+    -1.45,
+    2.3,
+    1.45
+   ],
+   "taille": [
+    0.4,
+    4.6,
+    0.4
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "patte",
+   "centre": [
+    1.45,
+    2.3,
+    1.45
+   ],
+   "taille": [
+    0.4,
+    4.6,
+    0.4
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "patte",
+   "centre": [
+    1.45,
+    2.3,
+    -1.45
+   ],
+   "taille": [
+    0.4,
+    4.6,
+    0.4
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "patte",
+   "centre": [
+    -1.45,
+    2.3,
+    -1.45
+   ],
+   "taille": [
+    0.4,
+    4.6,
+    0.4
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "plancher",
+   "centre": [
+    0.25,
+    4.64,
+    0.3
+   ],
+   "taille": [
+    3.5,
+    0.08,
+    3.6
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "echelle",
+   "centre": [
+    2.7,
+    0.15,
+    1.6
+   ],
+   "taille": [
+    1.4,
+    0.3,
+    0.6
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "mur_fond",
+   "centre": [
+    -0.25,
+    5.69,
+    -1.45
+   ],
+   "taille": [
+    2.4,
+    2.02,
+    0.12
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "mur_gauche",
+   "centre": [
+    -1.45,
+    5.69,
+    -0.225
+   ],
+   "taille": [
+    0.12,
+    2.02,
+    2.45
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "mur_droit",
+   "centre": [
+    0.95,
+    5.69,
+    -0.225
+   ],
+   "taille": [
+    0.12,
+    2.02,
+    2.45
+   ],
+   "mobile": false
+  },
+  {
+   "nom": "mur_avant",
+   "centre": [
+    -0.75,
+    5.69,
+    1.0
+   ],
+   "taille": [
+    1.4,
+    2.02,
+    0.12
+   ],
+   "mobile": false
+  }
+ ],
+ "reperes": {
+  "tireur_dans_la_cabane": [
+   -0.6,
+   4.68,
+   -0.3
+  ],
+  "tireur_au_balcon": [
+   -0.6,
+   4.68,
+   1.6
+  ],
+  "pied_de_l_echelle": [
+   3.6,
+   0,
+   1.6
+  ],
+  "haut_de_l_echelle": [
+   1.6,
+   4.68,
+   1.6
+  ],
+  "lumiere_cabane": [
+   -0.25,
+   6.5,
+   -0.2
+  ]
+ }
+}

@@ -25,6 +25,9 @@ const EtabliScript := preload("res://scripts/etabli.gd")
 const Decor := preload("res://scripts/decor.gd")
 const SoirScript := preload("res://scripts/soir.gd")
 const TravailScript := preload("res://scripts/travail.gd")
+const PauseScript := preload("res://scripts/pause.gd")
+const Sons := preload("res://scripts/sons.gd")
+const VillageoisScript := preload("res://scripts/villageois.gd")
 const BatirScript := preload("res://scripts/batir.gd")
 const MagasinScript := preload("res://scripts/magasin.gd")
 const MAX_ENEMIES := 6
@@ -107,6 +110,7 @@ var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 
 var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
+var pause: Control                # menu Échap (scripts/pause.gd)
 var travail: Node3D               # bûcher, piocher, clôtures, camion (scripts/travail.gd)
 var batir: Node3D                 # maisons réparées, défenses, ferme (scripts/batir.gd)
 const BED_TIME := 4.0             # secondes couché pour retrouver toute sa santé
@@ -215,6 +219,11 @@ func _ready() -> void:
 	hud.add_child(soir)
 	soir.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	soir.visible = false
+	pause = PauseScript.new()
+	pause.set("game", self)
+	hud.add_child(pause)
+	pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
 		_tell_story()
@@ -223,6 +232,11 @@ func _ready() -> void:
 		var at: Array = loaded.get("pos", [])
 		if at.size() == 3:
 			player.position = Vector3(float(at[0]), float(at[1]) + 0.3, float(at[2]))
+		if loaded.has("now"):
+			# Sauvegarde faite en pleine journée : même heure, même regard, pas de sirène du matin
+			siren.stop()
+			player.rotation.y = float(loaded["now"]["yaw"])
+			(player.get("camera") as Camera3D).rotation.x = float(loaded["now"]["pitch"])
 		resume_grace = 12.0
 		_resume.call_deferred()
 
@@ -280,6 +294,7 @@ func _setup_input() -> void:
 	_key("map", KEY_M)
 	_key("workbench", KEY_T)
 	_key("plate", KEY_V)
+	_key("save_now", KEY_F5)
 	_mouse("shoot", MOUSE_BUTTON_LEFT)
 	_mouse("aim", MOUSE_BUTTON_RIGHT)
 
@@ -731,6 +746,9 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_base(delta)
 	_check_late()
+	if Input.is_action_just_pressed("save_now"):
+		var refusal := save_now()
+		hud.call("show_message", "Partie sauvegardée. Tu reprendras ici même." if refusal == "" else refusal)
 	if Input.is_action_just_pressed("book"):
 		open_book()
 	if Input.is_action_just_pressed("workbench") and not etabli.visible and float(etabli.get("cooldown")) <= 0.0:
@@ -993,7 +1011,7 @@ func _warm_up() -> void:
 		tag.no_depth_test = over
 		tag.outline_size = 12
 		stage.add_child(tag)
-	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun, TravailScript.HeroModel, BatirScript.CowModel, TravailScript.TruckModel]:
+	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun, TravailScript.HeroModel, BatirScript.CowModel, TravailScript.TruckModel, VillageoisScript.Man, VillageoisScript.Woman]:
 		stage.add_child((scene as PackedScene).instantiate())
 	stage.add_child(CampBase.new())
 	for scene in [BookModel, DomeModel]:
@@ -1947,6 +1965,15 @@ func open_book() -> void:
 	await get_tree().create_timer(2.9).timeout
 	dome_anim.play("ouvrir")
 	dome_anim.queue("tenir")
+	var shield_sound := AudioStreamPlayer.new()
+	shield_sound.stream = Sons.stream("bouclier_ouvre")
+	shield_sound.volume_db = -4.0
+	dome.add_child(shield_sound)
+	shield_sound.play()
+	shield_sound.finished.connect(func() -> void:
+		shield_sound.stream = Sons.stream("bouclier_bourdonne_boucle")
+		shield_sound.volume_db = -20.0
+		shield_sound.play(), CONNECT_ONE_SHOT)
 	await get_tree().create_timer(2.6).timeout
 
 	# Sauvegarde : la partie reprendra au matin du jour suivant
@@ -1993,6 +2020,9 @@ func open_book() -> void:
 	back.tween_property(cam, "rotation:x", 0.0, 0.8)
 	# Le soleil se lève : le bouclier se referme, le livre est rangé
 	dome_anim.play("fermer")
+	shield_sound.stream = Sons.stream("bouclier_ferme")
+	shield_sound.volume_db = -4.0
+	shield_sound.play()
 	get_tree().create_timer(2.0).timeout.connect(dome.queue_free)
 	book_anim.play("ranger_livre")
 	create_tween().tween_property(glow, "light_energy", 0.0, 0.8)
@@ -2062,7 +2092,45 @@ func _day_report() -> Dictionary:
 	return {"titre": "Jour %d" % day, "jour": "\n".join(PackedStringArray(lines.slice(0, 18))), "trouve": found_today, "demain": tomorrow}
 
 
-func save_game(next_day: int) -> void:
+func open_pause() -> void:
+	if resting:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE      # pas de menu pendant la nuit
+	elif not pause.visible:
+		pause.call("open")
+
+
+func save_now() -> String:
+	# Sauvegarder quand on veut (demandé par Alex). Renvoie la raison si ce n'est pas le moment.
+	if not started:
+		return "Prends d'abord l'arme dans la cage : la partie n'est pas commencée."
+	if resting or in_bed or bool(player.get("dead")) or bool(travail.get("busy")) or bool(batir.get("busy")):
+		return "Attends une seconde, puis essaie encore."
+	save_game(day, true)
+	return ""
+
+
+func _today_state() -> Dictionary:
+	# Ce qui change pendant la journée, gardé seulement par la sauvegarde à tout moment
+	return {
+		"time": clock / day_length, "yaw": player.rotation.y, "pitch": (player.get("camera") as Camera3D).rotation.x,
+		"health": player.get("health"), "mana": player.get("mana"), "stamina": player.get("stamina"),
+		"weapon": player.get("current"), "magic": player.get("magic"), "village_left": village_left, "alarms": alarm_state, "calls": calls,
+		"saved": today_saved, "kills": today_kills, "soldiers": today_soldiers, "villages": today_villages, "found": found_today,
+	}
+
+
+func _restore_today() -> void:
+	# (appelé une fois les armes rendues)
+	var now: Dictionary = loaded["now"]
+	player.set("health", clampf(float(now["health"]), 25.0, 100.0))   # jamais mourant au réveil
+	player.set("mana", float(now["mana"]))
+	player.set("stamina", float(now["stamina"]))
+	player.set("magic", String(now["magic"]))
+	player.call("_select", int(now["weapon"]))
+	player.call("_refresh_hud")
+
+
+func save_game(next_day: int, in_day: bool = false) -> void:
 	var data := {
 		"day": next_day, "score": score, "saved": saved,
 		"refugees": refugees, "builders": builders, "guards": guards, "team": team,
@@ -2074,6 +2142,8 @@ func save_game(next_day: int) -> void:
 		"travail": travail.call("state"), "batir": batir.call("state"),
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"), "armor": player.get("armor"), "plates": player.get("plates"),
 	}
+	if in_day:
+		data["now"] = _today_state()
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -2097,6 +2167,11 @@ func _apply_loaded_world() -> void:
 		if int(freed[i]) == 2:
 			village_state[i] = 2
 			world.call("village_freed", i)
+	if loaded.has("now"):
+		for i in range(mini((loaded["now"]["village_left"] as Array).size(), village_left.size())):
+			village_left[i] = int(loaded["now"]["village_left"][i])
+		for i in range(mini((loaded["now"]["alarms"] as Array).size(), alarm_state.size())):
+			alarm_state[i] = int(loaded["now"]["alarms"][i]) if int(loaded["now"]["alarms"][i]) >= 2 else 0
 	won = freed_count() == village_state.size()   # déjà gagné : on ne le redit pas à chaque reprise
 	discovered.clear()
 	for n in (loaded.get("discovered", [0]) as Array):
@@ -2129,7 +2204,7 @@ func _resume() -> void:
 			first = index
 			break
 	player.call("give_weapon", first)
-	hud.call("show_message", "Partie reprise au matin du jour %d.  (N dans les 10 secondes : nouvelle partie)" % day)
+	hud.call("show_message", "Partie reprise : jour %d, %s.  (N dans les 10 secondes : nouvelle partie)" % [day, game_time()])
 
 
 func _load_game() -> void:
@@ -2148,6 +2223,18 @@ func _load_game() -> void:
 	team = int(loaded.get("team", 0))
 	xp = int(loaded.get("xp", 0))
 	ferraille = int(loaded.get("ferraille", 0))
+	if loaded.has("now"):
+		var now: Dictionary = loaded["now"]
+		clock = float(now["time"]) * day_length
+		night_announced = clock >= day_length
+		calls = int(now["calls"])
+		today_saved = int(now["saved"])
+		today_kills = int(now["kills"])
+		today_soldiers = int(now["soldiers"])
+		for title in now["villages"]:
+			today_villages.append(String(title))
+		for where in now["found"]:
+			found_today[String(where)] = now["found"][where]
 
 
 func _restore_after_start() -> void:
@@ -2184,6 +2271,9 @@ func _restore_after_start() -> void:
 		for kind in (loaded.get("elite_mods", {}) as Dictionary).get(str(index), []):
 			_apply_elite(index, String(kind))
 		_remove_weapon_pickups(index)
-	player.call("fill_magazines")   # une partie reprend toujours un matin, chargeurs pleins
+	if loaded.has("now"):
+		_restore_today()
+	else:
+		player.call("fill_magazines")   # reprise un matin : chargeurs pleins
 	for i in range(team):
 		_spawn_member("equipe", player.global_position + Vector3(1.5 + i, 0.2, -1.5))

@@ -38,6 +38,7 @@ const RAYONS := {
 		["defense", "barricade", "Barricade de pieux", 0, {"bois": 4, "fer": 4}],
 		["defense", "palissade", "Palissade avec sa porte", 0, {"bois": 16, "fer": 8}],
 		["defense", "tour", "Tour de guet", 0, {"bois": 12, "fer": 6}],
+		["defense", "tireur", "Tour de tireur d'élite (6 au maximum)", 0, {"bois": 10, "fer": 3}],
 	],
 	"FERME": [
 		["ferme", "grange", "Grange (la ferme rapporte plus)", 0, {"bois": 30}],
@@ -96,7 +97,10 @@ func names() -> Array:
 
 
 func items() -> Array:
-	return RAYONS[names()[rayon]]
+	var list: Array = RAYONS[names()[rayon]]
+	if village < 0:      # les tours de tireurs entourent les villages, pas le camp
+		return list.filter(func(i: Array) -> bool: return i[1] != "tireur")
+	return list
 
 
 func open(where: int = 0) -> void:

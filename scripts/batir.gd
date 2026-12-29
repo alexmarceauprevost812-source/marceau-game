@@ -10,12 +10,21 @@ const FarmModel := preload("res://assets/travail/ferme.glb")
 const DefenseModel := preload("res://assets/travail/defenses_village.glb")
 const Travail := preload("res://scripts/travail.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Sons := preload("res://scripts/sons.gd")
+const Villageois := preload("res://scripts/villageois.gd")
+const TowerModel := preload("res://assets/travail/tour_sniper.glb")
+const TowerGun := preload("res://assets/armes/arme_2027_fusil_precision.glb")
 
 const HOUSE_COST := 18               # planches : cinq arbres pour les portes et les fenêtres (Alex)
 const PEOPLE := 4                    # habitants par maison réparée
 const MAX_COWS := 4
-const STRENGTH := {"sacs": 2, "barricade": 2, "palissade": 4, "tour": 4}
-const NAMES := {"sacs": "sacs de sable", "barricade": "barricade", "palissade": "palissade", "tour": "tour de guet"}
+const STRENGTH := {"sacs": 2, "barricade": 2, "palissade": 4, "tour": 4, "tireur": 2}
+# Six tours de tireurs autour du village, à 60 m, sans barrer les quatre routes
+const TOWERS: Array[Vector3] = [Vector3(30, 0, -52), Vector3(-30, 0, 52), Vector3(56, 0, 21), Vector3(-56, 0, -21), Vector3(-30, 0, -52), Vector3(30, 0, 52)]
+const SHOT_RANGE := 75.0
+const SHOT_WAIT := 2.6
+const SHOT := 60
+const CROWD := 5                     # réfugiés qu'on voit se promener au Camp 54
 const INCOME := {"poulailler": 5, "enclos": 8, "vache": 6}   # ferraille chaque matin, vendu au magasin
 # Où se pose chaque défense, par rapport à l'entrée nord du village
 const PLACES := {"sacs": Vector3(-6.5, 0, 6.5), "barricade": Vector3(14.5, 0, 1.0), "palissade": Vector3.ZERO, "tour": Vector3(12.0, 0, 5.0)}
@@ -36,6 +45,10 @@ var gates: Array[Dictionary] = []    # {"pos", "anim", "clip", "block", "open"} 
 var animals: Array[Dictionary] = []
 var night_lines: Array[String] = []
 var busy: bool = false
+var towers: Array[Dictionary] = []   # {"node", "foot", "top", "gun", "wait"}
+var people: Array[Node3D] = []       # les gens du village
+var camp_people: Array[Node3D] = []
+var second: float = 0.0
 
 
 func _ready() -> void:
@@ -66,6 +79,16 @@ func _block(parent: Node3D, c: Dictionary, shift: Vector3) -> CollisionShape3D:
 # ---------------------------------------------------------------- maisons
 
 func offer() -> bool:
+	# L'échelle d'une tour de tireur
+	for t in towers:
+		var up := player.global_position.y < 3.0
+		var at: Vector3 = t["foot"] if up else t["top"]
+		if at.distance_to(player.global_position - Vector3(0, 0.9, 0)) < 1.7:
+			hud.call("set_hint", "E : monter dans la tour" if up else "E : descendre de la tour")
+			if Input.is_action_just_pressed("interact"):
+				player.global_position = (t["top"] if up else t["foot"]) + Vector3(0, 1.0, 0)
+				player.velocity = Vector3.ZERO
+			return true
 	# Devant une maison d'un village repris : son état, et la réparation
 	var i := house_near(player.global_position)
 	if i < 0 or busy:
@@ -93,13 +116,25 @@ func house_near(p: Vector3) -> int:
 func _repair(i: int) -> void:
 	busy = true
 	work.call("spend", "bois", HOUSE_COST)
-	var hammer := AudioStreamPlayer.new()
+	# Quelqu'un du village vient clouer : deux coups par tour d'animation, à 0,21 s et 0,75 s
+	var house: Dictionary = (world.get("houses") as Array)[i]
+	var toward := (house["door"] as Node3D).global_position - (house["pos"] as Vector3)
+	toward.y = 0.0
+	toward = toward.normalized()
+	var helper := _villager(i % 2 == 0)
+	helper.global_position = (house["pos"] as Vector3) + toward * 0.45 + Vector3(toward.z, 0.4, -toward.x) * 0.9
+	helper.rotation.y = atan2(toward.x, toward.z)
+	helper.call("hold", "arme", Travail.piece("outils_travail", "marteau"))
+	helper.call("play", "marteler")
+	var hammer := Sons.speaker(helper, 2.0)
 	hammer.stream = Sfx.click(0.12, 260.0)
-	add_child(hammer)
-	for k in range(5):
+	for k in range(4):
+		await work.call("_seconds", 0.21)
 		hammer.play()
-		await work.call("_seconds", 0.32)
-	hammer.queue_free()
+		await work.call("_seconds", 0.54)
+		hammer.play()
+		await work.call("_seconds", 0.33)
+	helper.queue_free()
 	_show_repaired(i)
 	repaired.append(i)
 	busy = false
@@ -114,8 +149,38 @@ func _show_repaired(i: int) -> void:
 	(house["boards"] as Node3D).visible = false
 	var paint := [Color(0.15, 0.35, 0.55), Color(0.55, 0.12, 0.1), Color(0.16, 0.4, 0.24), Color(0.75, 0.55, 0.15)]
 	(house["door"] as MeshInstance3D).material_override = world.call("mat", paint[i % paint.size()], 0.6)
+	_settle(i)
 	for w in (house["windows"] as Array):
 		(w as MeshInstance3D).material_override = world.call("mat", Color(0.95, 0.8, 0.45), 0.3, 0.0, 0.9)
+
+
+func _villager(is_woman: bool) -> Node3D:
+	var v := Villageois.new()
+	v.set("player", player)
+	v.set("woman", is_woman)
+	add_child(v)
+	return v
+
+
+func _settle(i: int) -> void:
+	# Quelqu'un habite la maison et se promène devant
+	var v := _villager(i % 2 == 1)
+	var house: Dictionary = (world.get("houses") as Array)[i]
+	var out := (house["pos"] as Vector3) - (house["door"] as Node3D).global_position
+	out.y = 0.0
+	v.position = (house["pos"] as Vector3) + out.normalized() * 2.4      # devant la galerie, sur le gazon
+	v.position.y = 0.0
+	v.set("home", v.position)
+	people.append(v)
+
+
+func _camp_crowd() -> void:
+	# Les réfugiés du Camp 54, près du chantier
+	while camp_people.size() < mini(int(game.get("refugees")), CROWD):
+		var v := _villager(camp_people.size() % 2 == 0)
+		v.position = Vector3(-13.0 - camp_people.size() * 1.3, 0, 27.0 + (camp_people.size() % 2) * 2.0)
+		v.set("home", v.position)
+		camp_people.append(v)
 
 
 func houses_done(village: int) -> int:
@@ -140,6 +205,8 @@ func summary(village: int) -> String:
 # ---------------------------------------------------------------- ce que vend le magasin
 
 func has_built(kind: String, what: String, village: int) -> bool:
+	if what == "tireur":
+		return (built.get(village, []) as Array).count(what) >= TOWERS.size()
 	if kind == "defense":
 		return (built.get(village, []) as Array).has(what)
 	return cows >= MAX_COWS if what == "vache" else farm_built.has(what)
@@ -174,6 +241,9 @@ func _raise(what: String, village: int) -> void:
 	if not built.has(village):
 		built[village] = []
 	(built[village] as Array).append(what)
+	if what == "tireur":
+		_raise_tower(village, (built[village] as Array).count(what) - 1)
+		return
 	var g := Node3D.new()
 	g.position = entrance(village) + (PLACES[what] as Vector3)
 	g.rotation.y = PI       # le dehors est au nord
@@ -207,6 +277,66 @@ func _raise(what: String, village: int) -> void:
 	for c in boxes:
 		if String(c["nom"]).begins_with("tour" if what == "tour" else node):
 			_block(g, c, -origin)
+
+
+func _raise_tower(village: int, k: int) -> void:
+	# Une tour de tireur, le balcon vers dehors, et son tireur dans la cabane
+	var spots: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/travail/tour_sniper.json"))
+	var g := Node3D.new()
+	g.position = ((world.get("VILLAGES") as Array)[village]["center"] as Vector3) + TOWERS[k]
+	g.rotation.y = atan2(TOWERS[k].x, TOWERS[k].z)
+	add_child(g)
+	g.add_child(TowerModel.instantiate())
+	for c in spots["collisions"]:
+		_block(g, c, Vector3.ZERO)
+	var marks: Dictionary = spots["reperes"]
+	var guard := _villager(k % 2 == 1)
+	guard.reparent(g, false)
+	guard.position = _vec(marks["tireur_au_balcon"]) + Vector3(0, 0, -0.1)
+	var gun := TowerGun.instantiate() as Node3D
+	g.add_child(gun)
+	gun.position = guard.position + Vector3(-0.12, 1.32, 0.34)
+	gun.rotation.y = PI
+	var voice := Sons.speaker(g, 4.0, 160.0)
+	voice.position.y = 6.0
+	voice.stream = Sfx.gunshot(0.5, 70.0, 0.6)
+	towers.append({"node": g, "guard": guard, "gun": gun, "voice": voice, "wait": randf() * SHOT_WAIT,
+		"foot": g.to_global(_vec(marks["pied_de_l_echelle"])), "top": g.to_global(_vec(marks["haut_de_l_echelle"]))})
+
+
+func _keep_watch(delta: float) -> void:
+	# Les tireurs protègent le village : l'ennemi le plus proche qu'ils voient
+	for t in towers:
+		t["wait"] = float(t["wait"]) - delta
+		if float(t["wait"]) > 0.0:
+			continue
+		t["wait"] = 0.5
+		var from: Vector3 = (t["gun"] as Node3D).global_position
+		if from.distance_to(player.global_position) > 180.0 or bool(game.get("resting")):
+			continue
+		var best: Node3D = null
+		var limit := SHOT_RANGE
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var enemy := e as Node3D
+			var d := from.distance_to(enemy.global_position)
+			if d < limit:
+				var ray := PhysicsRayQueryParameters3D.create(from, enemy.global_position + Vector3(0, 0.3, 0))
+				var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+				if not hit.is_empty() and hit["collider"] == enemy:
+					best = enemy
+					limit = d
+		if best == null:
+			continue
+		t["wait"] = SHOT_WAIT
+		var guard := t["guard"] as Node3D
+		var way := best.global_position - guard.global_position
+		guard.global_rotation.y = atan2(way.x, way.z)
+		var gun := t["gun"] as Node3D
+		gun.global_position = guard.global_position + Vector3(0, 1.32, 0) + guard.global_transform.basis.orthonormalized() * Vector3(-0.12, 0, 0.34)
+		gun.look_at(best.global_position + Vector3(0, 0.3, 0), Vector3.UP)
+		(t["voice"] as AudioStreamPlayer3D).play()
+		player.call("_spawn_tracer", gun.global_position, best.global_position + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.5))
+		best.call("take_damage", SHOT)
 
 
 func strength(village: int) -> int:
@@ -331,6 +461,11 @@ func _add_animal(model: PackedScene, rest: String, speed: float, yard: PackedVec
 	(beast["anim"] as AnimationPlayer).seek(randf() * 2.0)
 	for m in node.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).visibility_range_end = 130.0
+	# Meuglement, grognement ou gloussement, de temps en temps
+	var cry := Sons.speaker(node, -6.0, 45.0)
+	cry.stream = Sons.stream({"brouter": "vache_meugle", "fouiller": "cochon_grogne", "picorer": "poule_glousse"}[rest])
+	beast["cry"] = cry
+	beast["quiet"] = randf_range(4.0, 30.0)
 	animals.append(beast)
 
 
@@ -356,11 +491,21 @@ func _way_clear(a: Vector3, b: Vector3, yard: PackedVector2Array) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	second -= delta
+	if second <= 0.0:
+		second = 1.0
+		_camp_crowd()
+	_keep_watch(delta)
 	for b in animals:
 		var node := b["node"] as Node3D
 		if node.global_position.distance_to(player.global_position) > 130.0:
 			continue
 		var anim := b["anim"] as AnimationPlayer
+		b["quiet"] = float(b["quiet"]) - delta
+		if float(b["quiet"]) <= 0.0:
+			b["quiet"] = randf_range(15.0, 50.0)
+			(b["cry"] as AudioStreamPlayer3D).pitch_scale = randf_range(0.9, 1.1)
+			(b["cry"] as AudioStreamPlayer3D).play()
 		if (b["goal"] as Vector3) == Vector3.INF:
 			b["wait"] = float(b["wait"]) - delta
 			if float(b["wait"]) <= 0.0:
