@@ -1,4 +1,5 @@
 extends Node3D
+const Hopital := preload("res://scripts/hopital.gd")
 # Le monde ouvert de 2027 : huit petits villages du Québec, des routes qui font des boucles,
 # une rivière et ses ponts, et une grande forêt de sapins remplie de choses à découvrir :
 # chalets de chasse, coffres, camps ennemis, lacs et repères visibles de loin.
@@ -86,6 +87,7 @@ func build() -> void:
 	_poles()
 	_mountains()
 	_early_survivors()
+	Hopital.new().build(self)
 
 
 # ---------------------------------------------------------------- briques de construction
@@ -1020,6 +1022,8 @@ func _is_clear(p: Vector3) -> bool:
 	if road_distance(p) < 9.0:
 		return false
 	if p.z > 18.0 and absf(p.x) < 24.0:
+		return false
+	if p.z > 26.0 and p.x > 0.0 and p.x < 40.0:   # l'hôpital de campagne
 		return false
 	if absf(p.z - RIVER_Z) < 12.0:
 		return false
