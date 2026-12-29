@@ -3,6 +3,8 @@
 Tout ce que Claude (chat) fabrique pour marceau-game : images faites avec 3-2-1 Action, modèles 3D, animations, sons.
 Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du code.
 
+**Histoire et but du jeu : lire `HISTOIRE_ET_BUT_DU_JEU.md`.**
+
 | Dossier | Contenu |
 |---|---|
 | `pieces_3d/` | Armes, accessoires, mains, magie en `.glb`, camouflages. **Lire `pieces_3d/LISEZ_MOI_CLAUDE_CODE.md`** |
