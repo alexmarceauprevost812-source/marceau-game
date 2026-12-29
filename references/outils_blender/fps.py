@@ -37,4 +37,4 @@ for o in O:
             t.mute=False
             if t.name=='assemblage': o.animation_data.nla_tracks.remove(t)
 bpy.ops.object.select_all(action='SELECT')
-bpy.ops.export_scene.gltf(filepath=f'/home/claude/arme/{VAR}/arme_1940_mitraillette_{VAR}_fps.glb',export_format='GLB',export_animations=True,export_animation_mode='NLA_TRACKS',export_image_format='JPEG',export_jpeg_quality=88); print('FPS OK')
+bpy.ops.export_scene.gltf(filepath=f'/home/claude/arme/{VAR}/'+(sys.argv[2] if len(sys.argv)>2 else f'arme_1940_mitraillette_{VAR}')+'_fps.glb',export_format='GLB',export_animations=True,export_animation_mode='NLA_TRACKS',export_image_format='JPEG',export_jpeg_quality=88); print('FPS OK')

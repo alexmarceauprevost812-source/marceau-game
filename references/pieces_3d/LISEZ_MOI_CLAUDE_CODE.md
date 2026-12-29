@@ -11,10 +11,12 @@ Aucun fichier du jeu n'a été modifié, aucun commit. Tous les .glb ont été i
 | Fichier | Contenu |
 |---|---|
 | `arme_1940_mitraillette_bois_fps.glb`, `..._metal_fps.glb` | Arme + mains avec squelette. **À utiliser en vue du joueur.** Animations : `tir`, `recharge_speciale`, `recharge_combat` |
+| `arme_1940_mitraillette_pliante_fps.glb`, `arme_1950_mitraillette_perforee_fps.glb` | Deux autres armes, mêmes mains, mêmes noms d'animations. Versions sans `_fps` = arme seule avec `assemblage` |
+| `ameliorations_elite.glb` | `canon_lourd`, `detente_rapide`, `lunette_precision`, `crosse_renforcee`. Animations `poser_<nom>` |
 | `arme_1940_mitraillette_bois.glb`, `..._metal.glb` | Arme seule, pièces séparées (au sol, sur un ennemi, à l'établi). Même chose + `assemblage` |
 | `accessoires_armes.glb` | `silencieux`, `viseur_point_rouge`, `viseur_lunette`, `viseur_holo_2040`, `poignee_verticale`, `poignee_inclinee`. Animations `poser_<nom>` |
 | `mains_magie_fps.glb` | Mêmes mains + `boule_feu`. Animations : `repos`, `sort_charge`, `sort_lance`, `sort_complet`. Origine = caméra |
-| `camo_*_bois.png`, `camo_*_metal.png` | Camouflages sapin : remplacer `albedo_texture` du matériau `mitraillette_1940` |
+| `camo_<foret,neige,orange_lexos>_<arme>.png` | Camouflages sapin : remplacer `albedo_texture` du matériau de l'arme (`mitraillette_1940`, `mitraillette_pliante_1940`, `mitraillette_perforee_1950`) |
 | `feu_*.png` | Étapes de la boule de feu, transparentes |
 | `../voix/*.wav` | Cris de guerre |
 
@@ -26,6 +28,25 @@ Aucun fichier du jeu n'a été modifié, aucun commit. Tous les .glb ont été i
 - `flash_tir` et `douille` ont une échelle presque nulle au repos : c'est voulu.
 - `recharge_combat` : lancer le cri à 2,95 s. La culasse claque vers 4,7 s.
 - Boule de feu : pour le vrai tir, cacher `boule_feu` à 0,33 s de `sort_lance` et créer un projectile. Ajouter une OmniLight3D orange dessus.
+
+## Les trois armes
+| Arme | Chargeur | Main gauche |
+|---|---|---|
+| mitraillette 1940 (bois, metal) | droit, sur le côté gauche | poignée avant (bois) ou manchon (metal) |
+| mitraillette pliante 1940 | droit, vers le bas | sur le logement du chargeur |
+| mitraillette perforée 1950 | courbe, sur le côté gauche | sous le manchon perforé |
+
+Les trois ont les mêmes noeuds : `attache_silencieux`, `attache_viseur`, `attache_poignee`, `main_gauche`, `main_droite`, `detente`, `crosse`, `chargeur`, `culasse`, `flash_tir`, `douille`.
+
+## Améliorations d'élite
+| Pièce | Où la mettre | À cacher |
+|---|---|---|
+| `canon_lourd` | enfant de `attache_silencieux` (remplace le silencieux) | rien |
+| `lunette_precision` | enfant de `attache_viseur` | rien |
+| `detente_rapide` | enfant de la racine de l'arme, même position que le noeud `detente` | `detente` |
+| `crosse_renforcee` | enfant de la racine de l'arme, position zéro | `crosse` (et `collier` sur la version bois) |
+
+Avec `canon_lourd`, déplacer `flash_tir` de 0,17 m vers l'avant.
 
 ## Règles de jeu demandées par Alex
 1. **Pièces sur les ennemis** : silencieux, viseurs et poignées se ramassent et s'ajoutent à notre arme.

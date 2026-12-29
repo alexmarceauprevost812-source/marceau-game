@@ -1,0 +1,47 @@
+# mitraillette 1940 a crosse pliante, chargeur droit vers le bas (coque visuelle originale)
+R=.0195; PT={}
+N_FILE='arme_1940_mitraillette_pliante'; N_ROOT='mitraillette_pliante_1940'; N_MAT='mitraillette_pliante_1940'
+M_blue=mat('bleui',(.028,.031,.036),(.40,.40,.41),.36,.85,wear=.5,rust=.22)
+M_bak=mat('bakelite',(.135,.030,.022),(.26,.09,.06),.36,0,edge_rough=.5,edge_metal=0,wear=.35)
+M_bkn=mat('bakelite_noire',(.020,.016,.014),(.10,.07,.05),.5,0,edge_rough=.6,edge_metal=0,wear=.3)
+XR=lambda x,y,z:Matrix.Translation((x,y,z))@Matrix.Rotation(-math.pi/2,4,'Z')
+def bx(n,x0,x1,y0,y1,z0,z1,bev=0): return box(n,(min(x0,x1),y0,z0),(max(x0,x1),y1,z1),bev)
+o=cyl('corps',R,0,.272); cut(o,cyl('t',R-.0028,.006,.30))
+cut(o,bx('f',.004,.04,.085,.200,-.0042,.0042),bx('f2',.004,.04,.085,.098,0,.012),bx('ej',.002,.04,.206,.250,.003,.022))
+join(o,cyl('cap',R+.0016,-.014,.006),cyl('dome',R-.005,-.021,-.014,r2=R+.0016),cyl('col',R+.0022,.258,.274),turn(cyl('piv',.0165,-.0215,.0215,seg=32),XR(0,.004,-.033)),turn(cyl('bt',.0075,-.0245,.0245,seg=20),XR(0,.004,-.033)))
+bevel(o,.0006,2); PT['corps']=setm(o,M_blue)
+o=cyl('culasse',R-.0036,.120,.240); join(o,turn(cyl('h',.0045,.010,.042,seg=24),XR(0,.190,0)),turn(cyl('k',.0078,.040,.048,seg=24),XR(0,.190,0))); bevel(o,.0007,2); PT['culasse']=setm(o,M_steel)
+pts=[(math.cos(t*2*math.pi/14)*.0125,.016+.090*t/(14*11),math.sin(t*2*math.pi/14)*.0125) for t in range(14*11+1)]
+PT['ressort']=setm(tube('ressort',pts,.0012,res=2,smooth=.01),M_steel)
+o=prism('carcasse',[(.006,-.010),(.006,-.050),(.022,-.060),(.060,-.064),(.128,-.060),(.150,-.050),(.250,-.037),(.258,-.030),(.258,-.010)],-.0175,.0175)
+cut(o,cyl('t',R-.0004,-.01,.30))
+for s in (1,-1):
+    for z in (-.0215,-.0265,-.0315): cut(o,bx('g',s*.0164,s*.03,.170,.244,z-.0011,z+.0011))
+bevel(o,.0016,3); PT['carcasse']=setm(o,M_bak)
+o=prism('poignee_arriere',[(.064,-.058),(.026,-.158),(.018,-.166),(-.014,-.166),(-.022,-.156),(.018,-.058)],-.0145,.0145); bevel(o,.005,4)
+for s in (1,-1):
+    for i in range(13): cut(o,bx('g',s*.0133,s*.03,-.03,.08,-.0774-i*.006,-.076-i*.006))
+PT['poignee_arriere']=setm(o,M_bkn)
+o=prism('detente',[(.092,-.062),(.102,-.062),(.1025,-.076),(.1065,-.089),(.1035,-.0905),(.0975,-.079)],-.0035,.0035,.0011); PT['detente']=setm(o,M_steel)
+o=tube('pontet',[(0,.072,-.062),(0,.071,-.090),(0,.084,-.099),(0,.114,-.099),(0,.126,-.090),(0,.128,-.058)],.0024,res=3); turn(o,Matrix.Diagonal((2.6,1,1,1))); PT['pontet']=setm(o,M_blue)
+o=bx('logement',-.0148,.0148,.262,.306,-.092,-.008); cut(o,bx('t',-.0105,.0105,.2675,.3005,-.13,-.028)); cut(o,cyl('t',R-.001,.2,.35))
+for s in (1,-1):
+    for z in (-.040,-.052,-.064,-.076): cut(o,bx('g',s*.0138,s*.03,.269,.299,z,z+.005))
+join(o,turn(cyl('b',.0062,-.0205,-.0148,seg=20),XR(0,.297,-.026))); bevel(o,.0011,3); PT['logement_chargeur']=setm(o,M_blue)
+o=bx('chargeur',-.0098,.0098,.2685,.2995,-.300,-.040)
+for s in (1,-1): cut(o,bx('n',s*.0090,s*.02,.2805,.2875,-.292,-.105))
+bevel(o,.0011,3); join(o,bx('f',-.0112,.0112,.2665,.3015,-.306,-.299,.0012)); PT['chargeur']=setm(o,M_mag)
+o=cyl('balle',.0044,.271,.288,z=-.036,seg=24); join(o,cyl('b',.0042,.288,.298,z=-.036,seg=24,r2=.0014)); PT['balle']=setm(o,M_brass)
+o=cyl('canon',.0092,.272,.556); cut(o,cyl('t',.0048,.53,.57,seg=32)); m=cyl('m',.0118,.534,.556); cut(m,cyl('t',.0060,.52,.57,seg=32))
+join(o,cyl('n',.0188,.274,.298,seg=6),cyl('c',.0150,.298,.326,r2=.0100),m,cyl('col',.0172,.386,.414),prism('bar',[(.346,-.007),(.346,-.019),(.354,-.024),(.470,-.024),(.478,-.030),(.486,-.030),(.490,-.022),(.502,-.007)],-.0042,.0042,.0012))
+bevel(o,.0007,2); PT['canon']=setm(o,M_blue)
+ring=tube('ring',[(math.cos(2*math.pi*i/28)*.0095,.546,.0225+math.sin(2*math.pi*i/28)*.0095) for i in range(28)],.0016,cyclic=True,res=3,smooth=.01)
+o=bx('mire_avant',-.0011,.0011,.5445,.5475,.011,.0245); join(o,bx('b',-.0055,.0055,.538,.554,.0085,.0135,.001),ring); PT['mire_avant']=setm(o,M_blue)
+o=prism('mire_arriere',[(.196,.017),(.224,.017),(.222,.026),(.215,.033),(.211,.033),(.198,.023)],-.006,.006); cut(o,bx('t',-.0012,.0012,.20,.23,.029,.04)); bevel(o,.0008,2); PT['mire_arriere']=setm(o,M_blue)
+bars=[tube('b',[(s*.0195,.004,-.033),(s*.0195,-.050,-.037),(s*.0190,-.262,-.044)],.0046,res=4) for s in (1,-1)]
+loop=tube('l',[(math.cos(2*math.pi*i/32)*.0215,-.266,-.040+math.sin(2*math.pi*i/32)*.060) for i in range(32)],.0046,cyclic=True,res=4,smooth=.01)
+o=join(bars[0],bars[1],loop); o.name='crosse'; PT['crosse']=setm(o,M_blue)
+P_DET=(0,.098,-.062); P_RES=(0,.016,0); P_FL=(0,.557,0); P_DO=(.014,.228,.012)
+A_SIL=(0,.586,0); A_VIS=(0,.115,R); A_POI=(0,.400,-.0172)
+S_HR="((0,.022,-.106),ID)"; S_HL="((0,.284,-.058),ID)"; P_MR=(0,.284,-.190); S_QM="ID"; D_MAG=(0,0,-1); P_CU=(.060,.190,0)
+ORDER=[('ressort',(0,-.26,0),0),('culasse',(0,-.30,0),0),('carcasse',(0,0,-.18),0),('poignee_arriere',(0,-.03,-.26),0),('detente',(0,0,-.22),0),('pontet',(0,0,-.27),0),('logement_chargeur',(0,.03,-.16),0),('canon',(0,.28,0),0),('mire_arriere',(0,0,.13),0),('mire_avant',(0,.10,.13),0),('crosse',(0,-.28,0),0),('chargeur',(0,0,-.30),0)]
