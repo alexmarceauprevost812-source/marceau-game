@@ -49,6 +49,7 @@ var cache: Dictionary = {}
 # Endroits utiles au jeu, remplis pendant la construction
 var survivor_sites: Array[Vector3] = []   # où attend chaque survivant du pays (nombre fixe)
 var enemy_camps: Array[Dictionary] = []   # {"pos", "flag"} : camps des soldats qui volent le pays
+var alarms: Array[Dictionary] = []        # un par village : {"pos", "lamp"}
 var crates: Array[Dictionary] = []        # {"pos", "kind", "lid"} : caisses de ravitaillement ou de munitions
 var chests: Array[Dictionary] = []        # {"pos", "lid"} : coffres à ouvrir
 var places: Array[Dictionary] = []        # {"name", "type", "pos"} : tous les lieux à découvrir
@@ -614,6 +615,7 @@ func _village(index: int) -> void:
 	for q in [Vector3(-24, 1, -30), Vector3(25, 1, 30), Vector3(-25, 1, 34)]:
 		survivor_sites.append(c + (q as Vector3))
 	_chest(c + Vector3(25, 0, -26), PI * 0.5)
+	_alarm_post(c + Vector3(-7.4, 0, 2))
 	_crate(c + Vector3(5.6, 0, 7), 0.3, "ravitaillement")
 	_crate(c + Vector3(-5.6, 0, -9), -0.2, "munitions")
 	places.append({"name": title, "type": "village", "pos": c})
@@ -1158,3 +1160,50 @@ func _early_survivors() -> void:
 	for q in [Vector3(22, 1, 8), Vector3(-26, 1, -6), Vector3(-42, 1, -52), Vector3(44, 1, -70),
 			Vector3(-38, 1, -112), Vector3(36, 1, -128), Vector3(14, 1, -168), Vector3(-20, 1, -190)]:
 		survivor_sites.append(q as Vector3)
+
+
+func _alarm_post(pos: Vector3) -> void:
+	# Poste d'alarme du village : poteau, sirène à pavillons, gyrophare, et téléphone d'urgence rouge
+	var steel := mat(Color(0.35, 0.36, 0.38), 0.5, 0.7)
+	var g := group(pos, 0.0)
+	cyl(g, Vector3(0, 3.0, 0), 0.09, 6.0, steel)
+	for sx in [-1.0, 1.0]:
+		var x: float = sx
+		cyl(g, Vector3(x * 0.35, 5.7, 0), 0.26, 0.5, mat(Color(0.75, 0.72, 0.6), 0.5, 0.5), false, 0.08, Vector3(0, 0, x * PI * 0.5))
+	var lamp := box(g, Vector3(0, 6.2, 0), Vector3(0.28, 0.28, 0.28), mat(Color(0.35, 0.05, 0.05), 0.4), false)
+	box(g, Vector3(0.16, 1.35, 0), Vector3(0.22, 0.5, 0.34), mat(Color(0.8, 0.08, 0.06), 0.5), false)
+	box(g, Vector3(0.28, 1.4, 0), Vector3(0.03, 0.22, 0.07), mat(Color(0.05, 0.05, 0.05), 0.5), false)
+	sign_text(g, Vector3(0.29, 1.72, 0), "ALARME", 26, Color(1, 1, 1), PI * 0.5)
+	alarms.append({"pos": pos, "lamp": lamp})
+
+
+func set_alarm(index: int, on: bool) -> void:
+	var lamp := alarms[index]["lamp"] as MeshInstance3D
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.28, 0.28, 0.28)
+	bm.material = mat(Color(1.0, 0.1, 0.05), 0.4, 0.0, 6.0) if on else mat(Color(0.35, 0.05, 0.05), 0.4)
+	lamp.mesh = bm
+
+
+func make_truck(pos: Vector3, yaw: float) -> Node3D:
+	# Camion de transport des renforts ennemis : noir, bâche sombre, bande rouge
+	var g := group(pos, yaw)
+	var black := mat(Color(0.07, 0.07, 0.08), 0.6, 0.4)
+	var tarp := mat(Color(0.14, 0.15, 0.13), 1.0)
+	var red := mat(Color(1.0, 0.08, 0.05), 0.5, 0.0, 2.5)
+	var tire := mat(Color(0.04, 0.04, 0.04), 0.9)
+	box(g, Vector3(0, 0.95, 0), Vector3(2.3, 0.5, 7.0), black)
+	box(g, Vector3(0, 1.9, -2.5), Vector3(2.3, 1.5, 1.9), black)
+	box(g, Vector3(0, 2.1, -3.46), Vector3(1.9, 0.7, 0.04), mat(Color(0.1, 0.13, 0.16), 0.15, 0.6), false)
+	box(g, Vector3(0, 2.15, 1.1), Vector3(2.4, 1.9, 4.6), tarp)
+	box(g, Vector3(1.16, 1.3, 0), Vector3(0.03, 0.12, 6.8), red, false)
+	box(g, Vector3(-1.16, 1.3, 0), Vector3(0.03, 0.12, 6.8), red, false)
+	for hx in [-0.8, 0.8]:
+		var lx: float = hx
+		box(g, Vector3(lx, 1.2, -3.52), Vector3(0.3, 0.2, 0.04), mat(Color(1.0, 0.95, 0.7), 0.3, 0.0, 4.0), false)
+	for sx in [-1.1, 1.1]:
+		for sz in [-2.4, 1.0, 2.4]:
+			var x: float = sx
+			var z: float = sz
+			cyl(g, Vector3(x, 0.5, z), 0.5, 0.34, tire, false, -1.0, Vector3(0, 0, PI * 0.5))
+	return g

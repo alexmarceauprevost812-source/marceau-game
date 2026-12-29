@@ -4,6 +4,7 @@ extends CharacterBody3D
 #   soldat (ranged = true)  : s'arrête à distance et tire quand il voit sa cible
 
 signal died
+signal errand_done
 
 var ranged: bool = false
 var health: int = 60
@@ -16,6 +17,18 @@ var arms_forward: bool = false
 var blind: bool = false         # vrai quand le bouclier du camp de survie cache le joueur
 var custom_body: bool = false   # vrai quand le corps est construit en entier ailleurs
 var sway: float = randf() * 6.0
+# --- Intelligence : 0 = contourne les obstacles ; 1 = encercle et bouge en tirant ;
+#     2 = zigzague, garde ses distances ; 3 = tire plus vite et plus juste. Monte avec les jours.
+var smart: int = 0
+var elite: bool = false          # soldat de renfort : plus solide, mieux équipé, tire mieux
+var on_errand: bool = false      # vrai quand il court déclencher l'alarme au lieu d'attaquer
+var errand: Vector3 = Vector3.ZERO
+var flank: float = 1.0 if randf() < 0.5 else -1.0   # côté par lequel il préfère passer
+var detour_angle: float = 0.0
+var detour_hold: float = 0.0
+var think: float = randf() * 0.15
+var stuck_timer: float = 0.0
+var stuck_from: Vector3 = Vector3.ZERO
 var body_mat: StandardMaterial3D
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -186,6 +199,23 @@ func _ready() -> void:
 		_part(Vector3(-0.4, 0.1, 0), Vector3(0.15, 0.75, 0.2), second)     # bras le long du corps
 		_part(Vector3(0.4, 0.1, 0), Vector3(0.15, 0.75, 0.2), second)
 
+	if elite and ranged:
+		_ready_elite()
+
+
+func _ready_elite() -> void:
+	# Soldat d'élite : bandes dorées aux épaules, sac radio avec antenne, plus grand
+	health = 170
+	scale = Vector3.ONE * 1.08
+	var gold := _glow(Color(1.0, 0.75, 0.1), 2.5)
+	for sx in [-0.3, 0.3]:
+		var x: float = sx
+		_part(Vector3(x, 0.52, 0), Vector3(0.2, 0.05, 0.26), gold)
+	_part(Vector3(0, 0.25, 0.26), Vector3(0.36, 0.44, 0.16), _dark())
+	_part(Vector3(0.13, 0.75, 0.3), Vector3(0.015, 0.7, 0.015), _dark())
+	_part(Vector3(0.13, 1.1, 0.3), Vector3(0.04, 0.04, 0.04), gold)
+	_part(Vector3(0, 0.3, -0.24), Vector3(0.3, 0.06, 0.03), gold)
+
 
 func _ball(pos: Vector3, radius: float, mat: Material, stretch: Vector3 = Vector3.ONE) -> void:
 	var mi := MeshInstance3D.new()
@@ -273,6 +303,22 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target):
 		target = fallback_target
 
+	if on_errand:
+		# Le guetteur court vers l'alarme du village sans s'occuper du joueur
+		var to_alarm := errand - global_position
+		to_alarm.y = 0.0
+		if to_alarm.length() < 1.9:
+			on_errand = false
+			errand_done.emit()
+		else:
+			var run := to_alarm.normalized()
+			rotation.y = atan2(-run.x, -run.z)
+			var path := _steer(run, delta)
+			velocity.x = path.x * speed
+			velocity.z = path.z * speed
+			move_and_slide()
+			return
+
 	# Les infectés titubent en marchant
 	if not ranged:
 		sway += delta * 5.0
@@ -290,22 +336,98 @@ func _physics_process(delta: float) -> void:
 		if in_position:
 			velocity.x = 0.0
 			velocity.z = 0.0
+			if ranged and smart >= 1:
+				# Le soldat malin ne reste pas planté là : il se déplace de côté en tirant,
+				# et recule si on arrive trop près de lui
+				var side := Vector3(-dir.z, 0, dir.x) * sin(sway) * speed * 0.45
+				sway += delta * 1.6
+				if smart >= 2 and dist < 7.0:
+					side -= dir * speed * 0.6
+				if not _blocked(side.normalized()):
+					velocity.x = side.x
+					velocity.z = side.z
 			attack_timer -= delta
 			if attack_timer <= 0.0:
 				_attack()
 		else:
-			velocity.x = dir.x * speed
-			velocity.z = dir.z * speed
+			var go := _steer(_approach(dir, dist), delta)
+			velocity.x = go.x * speed
+			velocity.z = go.z * speed
 	move_and_slide()
+
+
+func _approach(dir: Vector3, dist: float) -> Vector3:
+	# Chemin voulu vers la cible. Les malins n'arrivent pas tout droit :
+	# ils encerclent (chacun son côté) et les infectés zigzaguent pour éviter les balles.
+	var angle := 0.0
+	if smart >= 1 and dist > 6.0:
+		angle += flank * 0.45
+	if smart >= 2 and not ranged and dist > 4.0 and dist < 25.0:
+		angle += sin(sway * 0.5) * 0.45
+	return dir.rotated(Vector3.UP, angle)
+
+
+func _blocked(dir: Vector3) -> bool:
+	# Y a-t-il un mur, une maison ou un arbre juste devant, dans cette direction ?
+	if dir.length() < 0.1:
+		return false
+	var side := Vector3(-dir.z, 0, dir.x) * 0.35
+	var space := get_world_3d().direct_space_state
+	for offset in [side, -side]:
+		var from := global_position + (offset as Vector3) + Vector3(0, -0.3, 0)
+		var query := PhysicsRayQueryParameters3D.create(from, from + dir * 2.4)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and hit["collider"] is StaticBody3D:
+			return true
+	return false
+
+
+func _steer(dir: Vector3, delta: float) -> Vector3:
+	# Contourne les obstacles : si la voie est bouchée, il essaie des angles de plus en plus
+	# grands, d'abord de son côté préféré, et garde ce détour un moment.
+	stuck_timer += delta
+	if stuck_timer >= 1.0:
+		# Coincé (presque pas bougé en une seconde) : il repart franchement de l'autre côté
+		if global_position.distance_to(stuck_from) < 0.4:
+			flank = -flank
+			detour_angle = flank * 1.7
+			detour_hold = 1.1
+		stuck_timer = 0.0
+		stuck_from = global_position
+	detour_hold -= delta
+	think -= delta
+	if think <= 0.0 and detour_hold <= 0.0:
+		think = 0.12
+		if not _blocked(dir) and (detour_angle == 0.0 or not _blocked(dir.rotated(Vector3.UP, signf(detour_angle) * 0.5))):
+			# La voie est libre vers la cible (et le coin de l'obstacle est dépassé)
+			detour_angle = 0.0
+		else:
+			# Il longe l'obstacle du même côté tant qu'il le peut
+			var found := false
+			for sgn in [flank, -flank]:
+				for a in [0.6, 1.1, 1.6, 2.1]:
+					var angle: float = float(sgn) * float(a)
+					if not _blocked(dir.rotated(Vector3.UP, angle)):
+						detour_angle = angle
+						flank = float(sgn)
+						found = true
+						break
+				if found:
+					break
+			if not found:
+				detour_angle = flank * 2.6
+			detour_hold = 0.35
+	return dir.rotated(Vector3.UP, detour_angle)
 
 
 func _attack() -> void:
 	if ranged:
-		attack_timer = 1.4
+		attack_timer = 1.4 if smart < 3 else 1.0
 		_tracer(global_position + Vector3(0, 0.5, 0), target.global_position + Vector3(0, 0.3, 0))
 		# Le soldat rate parfois
-		if randf() < 0.65:
-			target.call("take_damage", 8)
+		if randf() < 0.6 + smart * 0.07 + (0.1 if elite else 0.0):
+			target.call("take_damage", 12 if elite else 8)
 	else:
 		attack_timer = 1.0
 		target.call("take_damage", 10)

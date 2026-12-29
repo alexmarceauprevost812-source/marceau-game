@@ -73,6 +73,19 @@ var taken: Array[int] = []           # numéros des objets déjà ramassés
 var next_pickup_id: int = 0
 var won: bool = false
 var map_view: Control
+# --- Alarmes des villages et renforts d'élite
+const ELITE_MODS := {
+	"elite_canon": ["Canon lourd", "30 % de dégâts en plus"],
+	"elite_detente": ["Détente rapide", "tire 20 % plus vite"],
+	"elite_lunette": ["Lunette de précision", "tirs beaucoup plus précis"],
+	"elite_crosse": ["Crosse renforcée", "moitié moins de recul"],
+}
+var alarm_state: Array[int] = []     # par village : 0 = calme, 1 = un guetteur court vers l'alarme, 2 = elle a sonné, 3 = évitée
+var alarm_wait: Array[float] = []
+var elite_mods: Dictionary = {}      # numéro d'arme (texte) -> améliorations d'élite montées dessus
+var elite_left: int = 0              # soldats d'élite encore en vie dans la vague en cours
+var elite_dropped: bool = false
+var elite_drop_count: int = 0
 var resume_grace: float = 0.0     # après une reprise, quelques secondes pour choisir « nouvelle partie »
 
 
@@ -93,6 +106,9 @@ func _ready() -> void:
 		camp_state.append(0)
 		camp_kills.append(0)
 		camp_size.append(0)
+	for i in range((world.get("alarms") as Array).size()):
+		alarm_state.append(0)
+		alarm_wait.append(0.0)
 	_apply_loaded_world()
 
 	hud = HudScript.new()
@@ -513,6 +529,8 @@ func _physics_process(delta: float) -> void:
 		hud.call("set_hint", "E : ouvrir la caisse de munitions (remplit tes chargeurs)")
 	elif _is_item(String(pick["mod"])):
 		hud.call("set_hint", "E : prendre %s" % pick["label"])
+	elif String(pick["mod"]).begins_with("elite_"):
+		hud.call("set_hint", "E : monter %s sur l'arme en main (%s)" % [pick["label"], ELITE_MODS[String(pick["mod"])][1]])
 	elif String(pick["mod"]) != "":
 		hud.call("set_hint", "E : monter %s sur l'arme en main" % pick["label"])
 	else:
@@ -525,7 +543,18 @@ func _physics_process(delta: float) -> void:
 func _take_pickup(i: int) -> void:
 	var pick: Dictionary = pickups[i]
 	var mod := String(pick["mod"])
-	if mod == "ravitaillement":
+	if mod.begins_with("elite_"):
+		if not bool(player.get("has_weapon")):
+			hud.call("show_message", "Il te faut d'abord une arme.")
+			return
+		var windex := int(player.get("current"))
+		if (elite_mods.get(str(windex), []) as Array).has(mod):
+			hud.call("show_message", "Cette arme a déjà cette amélioration. Change d'arme (1 2 3 4) pour la monter.")
+			return
+		_apply_elite(windex, mod)
+		hud.call("show_message", "%s monté : %s." % [ELITE_MODS[mod][0], ELITE_MODS[mod][1]])
+		_add_xp(60)
+	elif mod == "ravitaillement":
 		if float(player.get("health")) >= 100.0 and float(player.get("stamina")) >= 100.0 and float(player.get("mana")) >= 100.0:
 			hud.call("show_message", "Tu es déjà en pleine forme. Garde cette caisse pour plus tard.")
 			return
@@ -555,7 +584,7 @@ func _take_pickup(i: int) -> void:
 		world.call("open_chest", int(pick["chest"]))
 		hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
 		_add_xp(25)
-	elif mod != "":
+	elif mod != "" and not mod.begins_with("elite_"):
 		# Une pièce : elle reste par terre si l'arme en main ne peut pas la recevoir
 		var refusal := String(player.call("apply_mod", mod))
 		if refusal != "":
@@ -610,14 +639,17 @@ func _on_weapon_taken(_index: int) -> void:
 
 # ---------------------------------------------------------------- infectés et soldats
 
-func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D) -> CharacterBody3D:
+func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite: bool = false) -> CharacterBody3D:
 	var e: CharacterBody3D = EnemyScript.new()
 	e.set("ranged", is_soldier)
+	e.set("elite", is_elite)
 	e.set("target", first_target)
 	e.set("fallback_target", player)
 	# Plus les jours passent, plus ils sont rapides
 	e.set("speed", minf(5.5, 2.8 + (day - 1) * 0.35 + today_kills * 0.03))
 	e.set("blind", resting)
+	# Plus on avance dans le jeu, plus ils sont malins (jours 1-2 : 0, 3-4 : 1, 5-6 : 2, 7 et plus : 3)
+	e.set("smart", clampi((day - 1) / 2 + (1 if is_elite else 0), 0, 3))
 	e.position = pos
 	e.add_to_group("enemies")
 	add_child(e)
@@ -662,7 +694,10 @@ func _enemy_target() -> int:
 		count = 1 + int(clampf(clock / day_length, 0.0, 1.0) * 5.0)
 	if clock >= day_length:
 		count += 3
-	return mini(count, 18)
+	# Les villages attirent plus d'ennemis, et de plus en plus chaque jour
+	if is_instance_valid(player) and String(world.call("village_at", player.global_position)) != "":
+		count += 2 + day
+	return mini(count, 24)
 
 
 func _fill_enemies() -> void:
@@ -736,6 +771,132 @@ func _on_camp_soldier_died(i: int) -> void:
 		hud.call("show_message", "Camp ennemi détruit ! Le drapeau du pays flotte de nouveau.")
 		_add_xp(150)
 		_refresh_goals()
+
+
+# ---------------------------------------------------------------- alarmes et renforts d'élite
+
+func _apply_elite(windex: int, kind: String) -> void:
+	# Les meilleures améliorations, prises aux soldats d'élite. Une de chaque sorte par arme.
+	var w: Dictionary = (player.get("weapons") as Array)[windex]
+	match kind:
+		"elite_canon":
+			w["damage"] = int(round(float(w["damage"]) * 1.3))
+		"elite_detente":
+			w["interval"] = float(w["interval"]) * 0.8
+		"elite_lunette":
+			w["spread"] = float(w["spread"]) * 0.4
+		"elite_crosse":
+			w["recoil"] = float(w["recoil"]) * 0.5
+			w["kick"] = float(w["kick"]) * 0.6
+	(w["mods"] as Array).append(ELITE_MODS[kind][0])
+	if not elite_mods.has(str(windex)):
+		elite_mods[str(windex)] = []
+	(elite_mods[str(windex)] as Array).append(kind)
+	player.call("_refresh_hud")
+
+
+func _check_alarms(here: Vector3) -> void:
+	# À partir du jour 2 : quand le joueur entre dans un village, un guetteur ennemi
+	# court vers le poste d'alarme pour appeler des renforts. On peut l'arrêter avant.
+	var alarms: Array = world.get("alarms")
+	var villages: Array = world.get("VILLAGES")
+	for i in range(alarms.size()):
+		if alarm_state[i] == 1:
+			alarm_wait[i] -= 1.0
+			if alarm_wait[i] <= 0.0:
+				_sound_alarm(i)   # personne ne l'a arrêté à temps
+			continue
+		var c: Vector3 = villages[i]["center"]
+		if alarm_state[i] != 0 or day < 2 or resting or absf(here.x - c.x) > 55.0 or absf(here.z - c.z) > 58.0:
+			continue
+		alarm_state[i] = 1
+		alarm_wait[i] = 40.0
+		var post: Vector3 = alarms[i]["pos"]
+		# Le guetteur part du côté opposé au joueur
+		var away := (post - here)
+		away.y = 0.0
+		var start := _free_spot(post + away.normalized() * 30.0 + Vector3(0, 1, 0), 0.0, 6.0)
+		var runner := _make_enemy(start, true, player)
+		runner.set_meta("camp", -3)
+		runner.set("errand", post)
+		runner.set("on_errand", true)
+		runner.set("speed", 4.6)
+		var tag := Label3D.new()
+		tag.text = "GUETTEUR"
+		tag.font_size = 48
+		tag.pixel_size = 0.006
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.modulate = Color(1.0, 0.8, 0.1)
+		tag.no_depth_test = true
+		tag.position = Vector3(0, 1.5, 0)
+		runner.add_child(tag)
+		runner.connect("errand_done", _sound_alarm.bind(i))
+		runner.connect("died", _on_runner_died.bind(i))
+		hud.call("show_message", "Un guetteur court vers l'alarme du village ! Arrête-le avant qu'il appelle des renforts.")
+
+
+func _on_runner_died(i: int) -> void:
+	_add_score()
+	if alarm_state[i] == 1:
+		alarm_state[i] = 3
+		hud.call("show_message", "Guetteur éliminé : l'alarme n'a pas sonné.")
+		_add_xp(40)
+
+
+func _sound_alarm(i: int) -> void:
+	if alarm_state[i] != 1:
+		return
+	alarm_state[i] = 2
+	world.call("set_alarm", i, true)
+	var horn := AudioStreamPlayer.new()
+	horn.stream = Sfx.siren(1.5, 5.0)
+	horn.volume_db = -10.0
+	add_child(horn)
+	horn.play()
+	get_tree().create_timer(8.0).timeout.connect(horn.queue_free)
+	hud.call("show_message", "L'ALARME SONNE ! Des renforts d'élite arrivent en camion.")
+	get_tree().create_timer(5.0).timeout.connect(_send_truck.bind(i))
+
+
+func _send_truck(i: int) -> void:
+	# Le camion entre par le bout du village le plus loin du joueur et s'arrête près du centre
+	var c: Vector3 = (world.get("VILLAGES") as Array)[i]["center"]
+	var side := -1.0 if player.global_position.z > c.z else 1.0
+	var from := c + Vector3(1.7, 0, side * 62.0)
+	var stop := c + Vector3(1.7, 0, side * 20.0)
+	var truck: Node3D = world.call("make_truck", from, 0.0 if side > 0.0 else PI)
+	var drive := create_tween()
+	drive.tween_property(truck, "position", stop, 4.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	drive.tween_callback(_unload_truck.bind(stop))
+	# Le camion repart plus tard (il disparaît quand le joueur est loin, au changement de jour)
+	get_tree().create_timer(240.0).timeout.connect(truck.queue_free)
+
+
+func _unload_truck(stop: Vector3) -> void:
+	var count := mini(3 + day / 2, 7)
+	elite_left = count
+	elite_dropped = false
+	for k in range(count):
+		var e := _make_enemy(_free_spot(stop + Vector3(3.5, 1, 0), 1.0, 7.0), true, player, true)
+		e.set_meta("camp", -3)
+		e.connect("died", _on_elite_died.bind(e))
+	hud.call("show_message", "%d soldats d'élite descendent du camion. Ils portent les meilleures améliorations." % count)
+
+
+func _on_elite_died(e: CharacterBody3D) -> void:
+	_add_score()
+	_add_xp(20)
+	elite_left -= 1
+	# Environ un sur deux laisse tomber une amélioration ; au moins une par vague
+	if rng.randf() < 0.5 or (elite_left <= 0 and not elite_dropped):
+		elite_dropped = true
+		var kinds: Array = ELITE_MODS.keys()
+		var kind: String = kinds[elite_drop_count % kinds.size()]
+		elite_drop_count += 1
+		var at := e.global_position
+		_add_mod_pickup(kind, String(ELITE_MODS[kind][0]), Vector3(at.x, 1.0, at.z), Color(1.0, 0.75, 0.1))
+	if elite_left <= 0:
+		hud.call("show_message", "Renforts d'élite éliminés !")
 
 
 func found_count() -> int:
@@ -968,6 +1129,7 @@ func _every_second() -> void:
 				if (a as Node).has_meta("site") and int((a as Node).get_meta("site")) == i and String((a as Node).get("role")) == "":
 					(a as Node).queue_free()
 			site_state[i] = 0
+	_check_alarms(here)
 	# Les camps ennemis
 	var camps: Array = world.get("enemy_camps")
 	for i in range(camps.size()):
@@ -1072,6 +1234,10 @@ func open_book() -> void:
 	day += 1
 	clock = 0.0
 	night_announced = false
+	for i in range(alarm_state.size()):
+		if alarm_state[i] != 0:
+			world.call("set_alarm", i, false)
+		alarm_state[i] = 0
 	today_saved = 0
 	today_kills = 0
 	player.call("rest")
@@ -1116,7 +1282,7 @@ func save_game(next_day: int) -> void:
 		"xp": xp, "skins": player.get("unlocked_skins"),
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"sites": site_state, "camps": camp_state, "discovered": discovered, "taken": taken,
-		"weapons": player.call("weapons_state"),
+		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -1198,6 +1364,8 @@ func _restore_after_start() -> void:
 		if not bool(state.get("owned", false)):
 			continue
 		player.call("restore_weapon", index, state)
+		for kind in (loaded.get("elite_mods", {}) as Dictionary).get(str(index), []):
+			_apply_elite(index, String(kind))
 		for i in range(pickups.size() - 1, -1, -1):
 			if int(pickups[i]["index"]) == index:
 				(pickups[i]["node"] as Node3D).queue_free()
