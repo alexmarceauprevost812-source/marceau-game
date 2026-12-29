@@ -1,0 +1,85 @@
+# Mon FPS
+
+Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prototype original (aucun jeu existant n'est copié).
+
+## Idée du jeu
+
+- L'action se passe en 2027, dans un décor aussi réaliste que possible.
+- Le jeu mélange les époques, de 1940 à 2040 : armes et zones du passé, du présent et du futur.
+- Il y a aussi de la magie (sorts) en plus des armes.
+- Les armes ont des peintures (couleurs) que le joueur peut changer.
+- C'est un gros projet à long terme : on avance par petites étapes jouables.
+
+## Histoire
+
+- Une bombe atomique a touché le Québec (version fictive). Elle n'a pas détruit le pays, mais elle a répandu le virus **Time-Off**, qui transforme les gens en infectés (zombies).
+- Mission du joueur : trouver et sauver les survivants.
+- Chaque partie commence toujours pareil : une sirène d'alerte des années 1940 qui monte et devient de plus en plus forte. Le joueur est dans une petite tente, devant une caisse d'armes ouverte. Il y prend la mitraillette de 1940 (touche E), et la partie commence : la sirène s'éteint, les infectés arrivent.
+- Les autres armes se trouvent sur la carte, une par zone.
+- Ennemis : infectés (au contact) et soldats hostiles (tirent de loin). Les survivants attaqués deviennent des alliés une fois sauvés.
+
+## Règles du jeu décidées par Alex
+
+- **Trois magies** : feu = attaquer (clic droit) ; eau = énergie, redonne l'endurance pour courir (Q) ; cœur = santé (F). Le cœur ne marche que dans un lieu sûr (aucun ennemi à moins de 20 m, aucun coup reçu depuis 5 s), dure 30 secondes et remet la santé et la magie au plein. Il s'interrompt si le danger revient.
+- **Endurance** : courir la vide ; à zéro on est à bout de souffle.
+- **Pièces d'arme à trouver** sur la carte, montées sur l'arme en main (E) : viseur (précision), poignée (moins de recul), chargeur long (plus de munitions), silencieux (tir étouffé, sans flamme). Une seule pièce de chaque sorte par arme.
+- **À venir** : fabriquer ou recréer une arme à partir de morceaux ; d'autres sortes de viseurs, poignées et chargeurs.
+- **Campagne par journées** (pas des parties séparées) : on avance tranquillement et l'action monte de jour en jour (plus d'infectés, plus de soldats, plus rapides ; encore plus la nuit).
+- **Survivants non infectés** : femmes et enfants vont au **Camp 54** (réfugiés). Un homme choisit : équipe du joueur (E), bâtisseur qui solidifie le camp (B, ajoute un mur), ou garde qui défend le camp (G).
+- **Camp de survie** : à la nuit tombée, le joueur ouvre le livre (L). Un bouclier entoure le groupe et le rend invisible aux ennemis, la partie est sauvegardée, puis on regarde la lune et le résumé de la journée s'affiche. Le jour suivant commence, tout au plein.
+- **Sauvegarde** : `user://sauvegarde.json` (jour, camp, équipe, armes et pièces). Mourir fait reprendre à la dernière sauvegarde. Touche N dans la tente : nouvelle partie.
+- **Niveau personnel** : il monte avec l'expérience (infecté éliminé 10, survivant sauvé 50, pièce ou objet trouvé 25, journée survécue 100) ; affiché en haut et dans le résumé du soir.
+- **Look des armes** : les peintures se trouvent (cannes de peinture : désert, or, néon ; branche de sapin : camouflage avec de vraies branches sur l'arme). Touche C : changer parmi les peintures trouvées.
+- **Vrais chargeurs** : chaque arme a des chargeurs de rechange qui gardent leurs balles. Recharger échange le chargeur ; celui qu'on retire reste en stock. Les chargeurs vides trouvés s'ajoutent au stock. Le soir, au camp de survie, tous les chargeurs sont remplis pour le lendemain.
+- **Monde ouvert** (`scripts/world.gd`) : un pays libre d'environ 1,1 km sur 1,1 km, on va où on veut. Huit villages (Sainte-Aurore, Pont-des-Sapins, Val-Lunaire, Saint-Éloi-du-Nord, Baie-des-Brumes, Mont-Corbeau, Anse-Dorée, Fort-Boréal) reliés par des routes en boucle, la rivière aux Loups et ses 3 ponts. La forêt est remplie par un quadrillage : chaque case reçoit un lieu différent (chalet de chasse, campement abandonné avec coffre, camp ennemi, lac, repère unique visible de loin : tour radio, tour à feu, rocher, hélicoptère écrasé, scierie, croix). Le hasard a une graine fixe : le monde est toujours le même.
+- **But du jeu** : trouver TOUS les survivants du pays (49 : 3 par village, 1 par chalet, 8 de plus près du départ) et détruire TOUS les camps ennemis (12) des soldats qui veulent voler le pays. Un survivant apparaît, attaqué par des infectés, quand on s'approche de sa cachette. Un camp ennemi se réveille quand on s'approche ; tous ses soldats éliminés, son drapeau rouge devient bleu. Tout fini : « Le pays est libre ».
+- **S'orienter** : boussole en haut de l'écran (direction regardée, distance et direction du Camp 54) ; touche M : carte du pays, où les lieux s'ajoutent quand on les découvre. Les coffres (E) donnent des pièces, peintures ou chargeurs vides.
+- **Horloge du jeu** : 2 heures réelles = 12 heures du jeu. Le jour va de 6 h à 18 h (`day_length` = 7200 secondes dans `main.gd`), l'heure est affichée en haut. À 18 h la nuit tombe.
+- **Début calme** : le jour 1, presque pas d'infectés le matin (1, puis jusqu'à 6 le soir), un seul infecté attaque chaque survivant, aucun soldat, et les camps ennemis sont vides. Soldats et camps ennemis à partir du jour 2. 8 survivants de plus autour du Camp 54 et de Sainte-Aurore (49 en tout).
+- **Caisses** : ravitaillement (blanche à croix rouge : santé, énergie, magie au plein) et munitions (verte à bande jaune : remplit tous les chargeurs). Dans chaque village, à chaque chalet, dans chaque camp ennemi et le long des routes. Chaque caisse sert une fois ; elle reste fermée si on n'en a pas besoin.
+- **Reprise d'une sauvegarde** : on se réveille là où on a monté le camp de survie, arme en main (la sirène et la tente ne servent qu'aux nouvelles parties).
+- **Apparence des ennemis** : infectés avec lunettes et circuits VERT LIME ; soldats hostiles en armure noire avec visière et circuits ROUGES.
+- **Images de référence** (faites par l'autre Claude avec 3-2-1 Action, à lire seulement, ne pas modifier) : `C:\Users\Alexm\Videos\3-2-1-action\references` (armes, mains, magie, decors, personnages).
+
+## Partage du travail (décidé par Alex)
+
+- L'autre Claude s'occupe des armes et de la magie : `scripts/player.gd`, `scripts/weapon_models.gd`, `scripts/fireball.gd`, `scripts/sfx.gd`.
+- Ce Claude-ci s'occupe de la carte : `scripts/world.gd`, et du reste de `scripts/main.gd`.
+- Avant de toucher un fichier de l'autre, le dire à Alex. Toujours relancer `tests/smoke.gd` après un changement.
+
+## Organisation
+
+- `scripts/world.gd` : le monde ouvert et les endroits utiles au jeu. `scripts/map_view.gd` : la carte à l'écran (touche M). `tests/carte.gd` enregistre des images, `tests/fps.gd` mesure la fluidité.
+
+- `project.godot` : configuration du projet. `main.tscn` : scène principale (un seul nœud avec `scripts/main.gd`).
+- `scripts/main.gd` : touches, ciel, lumière, carte (trois zones : 1940 à l'ouest, 2027 au centre, 2040 à l'est), apparition des robots.
+- `scripts/player.gd` : déplacement, caméra, armes (recul, dispersion, douilles, rechargement), sort de boule de feu avec les mains, peintures, vie et mana.
+- `scripts/weapon_models.gd` : modèles 3D détaillés des armes, pièce par pièce, à l'échelle réelle.
+- `scripts/sfx.gd` : sons fabriqués par calcul (tirs, culasse, chargeur).
+- `scripts/enemy.gd` : ennemis, soit robot (frappe au contact), soit soldat (tire de loin).
+- `scripts/ally.gd` : allié en danger ; on gagne sa confiance en détruisant ses attaquants, puis on l'engage (touche E) et il combat avec le joueur.
+- `scripts/fireball.gd` : sort boule de feu.
+- `scripts/hud.gd` : viseur, vie, mana, munitions, score.
+- `tests/campagne.gd` : images du Camp 54, de la nuit, du bouclier et du résumé. `tests/perso.gd` : images des ennemis.
+- `tests/smoke.gd` : test automatique. `tests/preview.gd` : enregistre des images de chaque arme et du sort.
+- `jouer.bat` : double-clic pour lancer le jeu.
+
+Tout est construit par code (pas de scènes faites à la main dans l'éditeur). Les touches sont créées dans `main.gd` avec des touches physiques, pour marcher sur tous les claviers.
+
+## Règles de travail
+
+1. Faire un seul petit changement à la fois.
+2. Après chaque changement, lancer le jeu et lire les erreurs, puis les corriger avant de continuer :
+   - `godot_console --headless --path . --quit-after 240` (démarrage sans fenêtre)
+   - `godot_console --headless --path . --script res://tests/smoke.gd` (test du tir, de la magie, des peintures)
+   - `godot_console --path . --script res://tests/preview.gd` enregistre des images dans `tests/` (armes en main, de profil, sort) : les regarder après tout changement visuel.
+3. GDScript typé : écrire `var x: Type = ...` quand la valeur vient d'un dictionnaire ou d'un tableau (sinon `:=` donne une erreur).
+4. Expliquer simplement, en français, ce qui a été fait.
+5. Ne pas copier un jeu existant : noms, armes, cartes et personnages sont originaux.
+
+Si `godot_console` n'est pas trouvé, l'exécutable est dans
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\`.
+
+## Dépôt
+
+GitHub : https://github.com/alexmarceauprevost812-source/marceau-game

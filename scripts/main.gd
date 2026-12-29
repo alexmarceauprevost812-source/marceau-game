@@ -1,0 +1,1206 @@
+extends Node3D
+# Scène principale : touches, ciel, carte, début de partie (tente, sirène, caisse d'armes),
+# joueur, infectés, soldats, survivants et affichage.
+# La carte est un quartier de 2027 avec trois zones :
+#   ouest  = vestiges des années 1940 (brique, bois, sacs de sable)
+#   centre = présent, 2027 (route, conteneurs, voitures, béton)
+#   est    = avant-poste de 2040 (panneaux blancs, lumières cyan)
+
+const PlayerScript := preload("res://scripts/player.gd")
+const EnemyScript := preload("res://scripts/enemy.gd")
+const HudScript := preload("res://scripts/hud.gd")
+const WeaponModels := preload("res://scripts/weapon_models.gd")
+const Sfx := preload("res://scripts/sfx.gd")
+const AllyScript := preload("res://scripts/ally.gd")
+const WorldScript := preload("res://scripts/world.gd")
+const MapScript := preload("res://scripts/map_view.gd")
+const MAX_ENEMIES := 6
+var player: CharacterBody3D
+var hud: CanvasLayer
+var score: int = 0
+var ally_index: int = 0
+var saved: int = 0
+var started: bool = false      # la partie commence quand on prend la première arme
+var pickups: Array[Dictionary] = []
+var siren: AudioStreamPlayer
+var rng := RandomNumberGenerator.new()
+
+# --- Campagne : les journées, le Camp 54, la sauvegarde
+const CAMP_POS := Vector3(0, 1, 38)
+const GUARD_POSTS: Array[Vector3] = [Vector3(-5, 1, 34.5), Vector3(5, 1, 34.5), Vector3(-10, 1, 37), Vector3(10, 1, 37)]
+const FORT_SPOTS: Array[Vector3] = [
+	Vector3(-6, 0, 33.5), Vector3(6, 0, 33.5), Vector3(-9.5, 0, 33.5), Vector3(9.5, 0, 33.5),
+	Vector3(-12, 0, 36), Vector3(12, 0, 36), Vector3(-12, 0, 40), Vector3(12, 0, 40),
+	Vector3(-12, 0, 44), Vector3(12, 0, 44),
+]
+const MOON_POS := Vector3(-40, 90, -160)
+
+var day: int = 1
+var clock: float = 0.0            # secondes écoulées dans la journée
+var day_length: float = 7200.0    # durée du jour en secondes : 2 heures réelles = 12 heures du jeu (6 h à 18 h)
+var summary_time: float = 8.0     # durée du résumé sous la lune
+var night_announced: bool = false
+var resting: bool = false         # vrai pendant le camp de survie
+var refugees: int = 0             # femmes et enfants à l'abri au Camp 54
+var builders: int = 0             # hommes qui solidifient le camp
+var guards: int = 0               # hommes qui défendent le camp
+var team: int = 0                 # hommes qui suivent le joueur
+var fort_built: int = 0
+var today_saved: int = 0
+var today_kills: int = 0
+var xp: int = 0                   # expérience : monte le niveau personnel
+var save_path: String = "user://sauvegarde.json"
+var loaded: Dictionary = {}       # sauvegarde lue au démarrage (vide = nouvelle partie)
+var sun: DirectionalLight3D
+var moon_light: DirectionalLight3D
+var moon: MeshInstance3D
+var sky_mat: ProceduralSkyMaterial
+var env: Environment
+var sky_step: int = -1
+var camp_sign: Label3D
+var world: Node3D                 # la grande carte (villages, forêt, chalets)
+var last_village: String = ""
+# --- Monde ouvert : ce qu'il y a à trouver dans tout le pays
+const LOOT := ["chargeur_vide", "viseur", "poignee", "chargeur", "silencieux", "peinture_2", "chargeur_vide", "peinture_3", "sapin", "peinture_4"]
+const LOOT_NAMES := {"chargeur_vide": "un chargeur vide", "viseur": "un viseur", "poignee": "une poignée", "chargeur": "un chargeur long", "silencieux": "un silencieux", "peinture_2": "une canne de peinture désert", "peinture_3": "une canne de peinture or", "peinture_4": "une canne de peinture néon", "sapin": "une branche de sapin"}
+var site_state: Array[int] = []      # par survivant : 0 = pas encore vu, 1 = en danger, 2 = trouvé
+var site_wait: Array[float] = []
+var camp_state: Array[int] = []      # par camp ennemi : 0 = intact, 1 = attaqué, 2 = détruit
+var camp_kills: Array[int] = []
+var camp_size: Array[int] = []
+var discovered: Array[int] = [0]     # numéros des lieux découverts (0 = Camp 54)
+var taken: Array[int] = []           # numéros des objets déjà ramassés
+var next_pickup_id: int = 0
+var won: bool = false
+var map_view: Control
+var resume_grace: float = 0.0     # après une reprise, quelques secondes pour choisir « nouvelle partie »
+
+
+func _ready() -> void:
+	rng.randomize()
+	if get_tree().root.get_meta("test_mode", false):
+		save_path = "user://sauvegarde_test.json"
+	_load_game()
+	_setup_input()
+	_build_environment()
+	world = WorldScript.new()
+	add_child(world)
+	world.call("build")
+	for i in range((world.get("survivor_sites") as Array).size()):
+		site_state.append(0)
+		site_wait.append(0.0)
+	for i in range((world.get("enemy_camps") as Array).size()):
+		camp_state.append(0)
+		camp_kills.append(0)
+		camp_size.append(0)
+	_apply_loaded_world()
+
+	hud = HudScript.new()
+	add_child(hud)
+
+	player = PlayerScript.new()
+	player.set("hud", hud)
+	player.position = Vector3(0.4, 1.0, 44.0)
+	add_child(player)
+	player.connect("weapon_taken", _on_weapon_taken)
+
+	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dans la caisse
+	_build_tent()
+	_place_pickups()
+	_remove_taken()
+	_start_siren()
+	_build_camp()
+	_refresh_campaign()
+	hud.call("set_score", score)
+	map_view = MapScript.new()
+	map_view.set("world", world)
+	map_view.set("game", self)
+	hud.add_child(map_view)
+	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.visible = false
+	_refresh_goals()
+	if loaded.is_empty():
+		hud.call("show_message", "La sirène hurle... Prends l'arme dans la caisse.")
+	else:
+		# Partie reprise : on se réveille là où on a monté le camp de survie, arme en main
+		var at: Array = loaded.get("pos", [])
+		if at.size() == 3:
+			player.position = Vector3(float(at[0]), float(at[1]) + 0.3, float(at[2]))
+		resume_grace = 12.0
+		_resume.call_deferred()
+
+
+# ---------------------------------------------------------------- touches
+
+func _setup_input() -> void:
+	# Touches physiques : même position sur le clavier, quelle que soit la langue.
+	_key("move_forward", KEY_W)
+	_key("move_back", KEY_S)
+	_key("move_left", KEY_A)
+	_key("move_right", KEY_D)
+	_key("jump", KEY_SPACE)
+	_key("sprint", KEY_SHIFT)
+	_key("reload", KEY_R)
+	_key("weapon_1", KEY_1)
+	_key("weapon_2", KEY_2)
+	_key("weapon_3", KEY_3)
+	_key("weapon_4", KEY_4)
+	_key("spell_heal", KEY_Q)
+	_key("spell_heart", KEY_F)
+	_key("skin", KEY_C)
+	_key("interact", KEY_E)
+	_key("role_build", KEY_B)
+	_key("role_guard", KEY_G)
+	_key("book", KEY_L)
+	_key("new_game", KEY_N)
+	_key("map", KEY_M)
+	_mouse("shoot", MOUSE_BUTTON_LEFT)
+	_mouse("spell_fire", MOUSE_BUTTON_RIGHT)
+
+
+func _key(action: String, keycode: Key) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var ev := InputEventKey.new()
+	ev.physical_keycode = keycode
+	InputMap.action_add_event(action, ev)
+
+
+func _mouse(action: String, button: MouseButton) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
+
+
+# ---------------------------------------------------------------- ciel et lumière
+
+func _build_environment() -> void:
+	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.22, 0.42, 0.72)
+	sky_mat.sky_horizon_color = Color(0.7, 0.76, 0.82)
+	sky_mat.ground_bottom_color = Color(0.15, 0.14, 0.13)
+	sky_mat.ground_horizon_color = Color(0.7, 0.76, 0.82)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ssao_enabled = true
+	env.glow_enabled = true
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.7, 0.76, 0.82)
+	env.fog_density = 0.0028
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -35, 0)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 160.0
+	add_child(sun)
+
+	# La lune : une lumière bleutée et un disque dans le ciel, visibles la nuit
+	moon_light = DirectionalLight3D.new()
+	moon_light.light_color = Color(0.6, 0.7, 1.0)
+	moon_light.light_energy = 0.0
+	add_child(moon_light)
+	moon_light.look_at_from_position(MOON_POS, Vector3.ZERO, Vector3.UP)
+	var moon_mat := StandardMaterial3D.new()
+	moon_mat.albedo_color = Color(0.95, 0.95, 0.85)
+	moon_mat.emission_enabled = true
+	moon_mat.emission = Color(0.95, 0.95, 0.85)
+	moon_mat.emission_energy_multiplier = 1.6
+	moon_mat.disable_fog = true
+	var moon_mesh := SphereMesh.new()
+	moon_mesh.radius = 11.0
+	moon_mesh.height = 22.0
+	moon_mesh.material = moon_mat
+	moon = MeshInstance3D.new()
+	moon.mesh = moon_mesh
+	moon.position = MOON_POS
+	moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	moon.visible = false
+	add_child(moon)
+
+
+# ---------------------------------------------------------------- briques de construction
+
+func _mat(color: Color, rough: float = 0.9, metal: float = 0.0, emit: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	if emit > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emit
+	return m
+
+
+func _box(pos: Vector3, size: Vector3, mat: Material, solid: bool = true, rot_y: float = 0.0) -> Node3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = mat
+	mi.mesh = bm
+	var node: Node3D = mi
+	if solid:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = size
+		cs.shape = shape
+		body.add_child(cs)
+		body.add_child(mi)
+		node = body
+	node.position = pos
+	node.rotation_degrees.y = rot_y
+	add_child(node)
+	return node
+
+
+func _cyl(pos: Vector3, radius: float, height: float, mat: Material, solid: bool = true) -> Node3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	cm.material = mat
+	mi.mesh = cm
+	var node: Node3D = mi
+	if solid:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = radius
+		shape.height = height
+		cs.shape = shape
+		body.add_child(cs)
+		body.add_child(mi)
+		node = body
+	node.position = pos
+	add_child(node)
+	return node
+
+
+func _building(center: Vector3, size: Vector3, wall: Material, window: Material) -> void:
+	_box(Vector3(center.x, size.y * 0.5, center.z), size, wall)
+	_box(Vector3(center.x, size.y + 0.15, center.z), Vector3(size.x + 0.4, 0.3, size.z + 0.4), wall, false)
+	var floors := int(size.y / 3.0)
+	var nx := int(size.x / 3.0)
+	var nz := int(size.z / 3.0)
+	for f in range(floors):
+		var y := 1.8 + f * 3.0
+		if y + 0.8 > size.y:
+			break
+		for i in range(nx):
+			var x := center.x - size.x * 0.5 + (i + 0.5) * size.x / nx
+			for side in [-1.0, 1.0]:
+				_box(Vector3(x, y, center.z + side * (size.z * 0.5 + 0.02)), Vector3(1.4, 1.4, 0.06), window, false)
+		for i in range(nz):
+			var z := center.z - size.z * 0.5 + (i + 0.5) * size.z / nz
+			for side in [-1.0, 1.0]:
+				_box(Vector3(center.x + side * (size.x * 0.5 + 0.02), y, z), Vector3(0.06, 1.4, 1.4), window, false)
+
+
+func _car(pos: Vector3, rot_y: float, color: Color) -> void:
+	var body := _box(pos + Vector3(0, 0.6, 0), Vector3(1.8, 0.7, 4.2), _mat(color, 0.35, 0.5), true, rot_y)
+	var glass := _mat(Color(0.08, 0.1, 0.13), 0.1, 0.6)
+	var tire := _mat(Color(0.05, 0.05, 0.05), 0.9)
+	_child_box(body, Vector3(0, 0.6, -0.2), Vector3(1.6, 0.55, 2.2), glass)
+	for sx in [-0.9, 0.9]:
+		for sz in [-1.3, 1.3]:
+			_child_box(body, Vector3(sx, -0.3, sz), Vector3(0.25, 0.6, 0.6), tire)
+
+
+func _child_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	parent.add_child(mi)
+
+
+# ---------------------------------------------------------------- début de partie
+
+func _build_tent() -> void:
+	# Tente militaire des années 1940, ouverte vers la carte (vers -Z)
+	var canvas := _mat(Color(0.3, 0.33, 0.22), 1.0)
+	var wood := _mat(Color(0.5, 0.35, 0.2), 0.85)
+	var straw := _mat(Color(0.75, 0.65, 0.35), 1.0)
+	var steel := _mat(Color(0.2, 0.2, 0.22), 0.5, 0.8)
+	var cz := 43.0
+	# Deux pans de toile en pente, fond en triangle, tapis de sol, faîtière
+	for side in [-1.0, 1.0]:
+		var panel := _box(Vector3(side * 1.6, 1.7, cz), Vector3(4.67, 0.06, 7.0), canvas)
+		panel.rotation.z = -side * 0.816
+	var back := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(6.4, 3.4, 0.06)
+	prism.material = canvas
+	back.mesh = prism
+	back.position = Vector3(0, 1.7, cz + 3.5)
+	add_child(back)
+	_box(Vector3(0, 1.7, cz + 3.6), Vector3(6.4, 3.4, 0.1), canvas, true).visible = false
+	_box(Vector3(0, 0.015, cz), Vector3(5.6, 0.03, 7.0), _mat(Color(0.2, 0.2, 0.16), 1.0), false)
+	_box(Vector3(0, 3.36, cz), Vector3(0.08, 0.08, 7.2), wood, false)
+
+	# Lanterne accrochée au plafond
+	_box(Vector3(0, 2.75, cz), Vector3(0.14, 0.2, 0.14), _mat(Color(1.0, 0.75, 0.35), 0.5, 0.0, 3.0), false)
+	_box(Vector3(0, 3.1, cz), Vector3(0.015, 0.5, 0.015), steel, false)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0, 2.6, cz)
+	lamp.light_color = Color(1.0, 0.8, 0.5)
+	lamp.light_energy = 2.0
+	lamp.omni_range = 7.0
+	add_child(lamp)
+
+	# Lit de camp et sac, sur le côté
+	_box(Vector3(1.7, 0.3, cz + 1.8), Vector3(0.8, 0.08, 2.0), canvas, false)
+	_box(Vector3(1.7, 0.15, cz + 1.8), Vector3(0.7, 0.3, 1.9), wood, false)
+	_box(Vector3(-1.9, 0.25, cz + 2.4), Vector3(0.5, 0.5, 0.4), _mat(Color(0.35, 0.3, 0.2), 1.0), false)
+
+	# Caisse d'armes ouverte, avec de la paille et son couvercle posé contre elle
+	var c := Vector3(-0.4, 0, cz - 1.9)
+	_box(c + Vector3(0, 0.25, 0), Vector3(1.2, 0.5, 0.6), wood, true).visible = false
+	_box(c + Vector3(0, 0.03, 0), Vector3(1.2, 0.06, 0.6), wood, false)
+	_box(c + Vector3(0, 0.25, 0.28), Vector3(1.2, 0.5, 0.04), wood, false)
+	_box(c + Vector3(0, 0.25, -0.28), Vector3(1.2, 0.5, 0.04), wood, false)
+	_box(c + Vector3(0.58, 0.25, 0), Vector3(0.04, 0.5, 0.6), wood, false)
+	_box(c + Vector3(-0.58, 0.25, 0), Vector3(0.04, 0.5, 0.6), wood, false)
+	_box(c + Vector3(0, 0.2, 0), Vector3(1.1, 0.25, 0.5), straw, false)
+	var lid := _box(c + Vector3(-0.95, 0.3, 0), Vector3(0.05, 0.62, 1.2), wood, false)
+	lid.rotation.z = -0.35
+	lid.rotation.y = PI / 2.0 * 0.0
+	for i in range(3):
+		_box(c + Vector3(-0.4 + i * 0.4, 0.25, -0.305), Vector3(0.06, 0.5, 0.012), steel, false)
+
+	# L'arme, couchée dans la paille
+	_add_pickup(0, c + Vector3(0.05, 0.37, 0), false)
+
+
+func _add_pickup(index: int, pos: Vector3, spin: bool) -> void:
+	var builders := ["build_smg", "build_1940", "build_2027", "build_2040"]
+	var built: Dictionary = WeaponModels.new().call(builders[index])
+	var model := built["model"] as Node3D
+	add_child(model)
+	model.position = pos
+	if spin:
+		model.rotation.y = PI / 2.0
+	else:
+		# Couchée sur le flanc, dans le sens de la longueur de la caisse
+		model.rotation = Vector3(0, PI / 2.0, PI / 2.0)
+	pickups.append({"node": model, "index": index, "pos": pos, "spin": spin, "mod": "", "label": "", "id": next_pickup_id, "chest": -1})
+	next_pickup_id += 1
+
+
+func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color) -> void:
+	# Une pièce d'arme à trouver : une petite boîte qui tourne, avec son nom au-dessus
+	var node := Node3D.new()
+	node.position = pos
+	add_child(node)
+	_child_box(node, Vector3.ZERO, Vector3(0.32, 0.2, 0.22), _mat(color, 0.5, 0.3))
+	_child_box(node, Vector3(0, 0.105, 0), Vector3(0.34, 0.02, 0.24), _mat(Color(0.1, 0.1, 0.1), 0.5, 0.6))
+	_child_box(node, Vector3(0, 0, 0), Vector3(0.05, 0.21, 0.23), _mat(Color(1, 0.9, 0.3), 0.5, 0.0, 1.5))
+	var tag := Label3D.new()
+	tag.text = label
+	tag.position = Vector3(0, 0.4, 0)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 40
+	tag.outline_size = 10
+	tag.pixel_size = 0.005
+	tag.modulate = Color(1, 0.9, 0.4)
+	node.add_child(tag)
+	pickups.append({"node": node, "index": -1, "pos": pos, "spin": true, "mod": kind, "label": label, "id": next_pickup_id, "chest": -1})
+	next_pickup_id += 1
+
+
+func _place_pickups() -> void:
+	# Les autres armes sont à trouver : la carabine dans le premier chalet de chasse,
+	# le fusil d'assaut à la station-service, le fusil à impulsion à la clinique.
+	var spots: Array = world.get("weapon_spots")
+	for i in range(mini(3, spots.size())):
+		var at: Vector3 = spots[i]
+		if i > 0:
+			_box(Vector3(at.x, 0.4, at.z), Vector3(1.0, 0.8, 1.0), _mat(Color(0.55, 0.55, 0.53), 0.9))
+		_add_pickup(i + 1, at, true)
+
+	# Dans chaque chalet de chasse : sur l'établi, un outil ou une pièce pour modifier les armes
+	var benches: Array = world.get("cabin_benches")
+	var tools := [["viseur", "Viseur"], ["poignee", "Poignée"], ["chargeur", "Chargeur long"], ["silencieux", "Silencieux"]]
+	for i in range(benches.size()):
+		var t: Array = tools[i % tools.size()]
+		_add_mod_pickup(t[0], t[1], benches[i], Color(0.2, 0.25, 0.2))
+	# Dehors, près des cordes de bois : branche de sapin, chargeurs vides, autres pièces
+	var yards: Array = world.get("cabin_yards")
+	var outside := [["sapin", "Branche de sapin", Color(0.1, 0.32, 0.12)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["poignee", "Poignée", Color(0.4, 0.3, 0.15)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["chargeur", "Chargeur long", Color(0.4, 0.3, 0.15)]]
+	for i in range(yards.size()):
+		var o: Array = outside[i % outside.size()]
+		_add_mod_pickup(o[0], o[1], yards[i], o[2])
+	# Dans les villages : cannes de peinture et chargeurs vides
+	var villages: Array = world.get("item_spots")
+	var town := [["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_2", "Canne de peinture désert", Color(0.72, 0.6, 0.4)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_3", "Canne de peinture or", Color(0.9, 0.7, 0.15)], ["chargeur_vide", "Chargeur vide", Color(0.2, 0.2, 0.22)], ["peinture_4", "Canne de peinture néon", Color(0.2, 1.0, 0.4)]]
+	var n := 0
+	for i in range(1, villages.size(), 2):
+		var v: Array = town[n % town.size()]
+		n += 1
+		_add_mod_pickup(v[0], v[1], villages[i], v[2])
+	# Les caisses de ravitaillement et de munitions
+	var crates: Array = world.get("crates")
+	for i in range(crates.size()):
+		pickups.append({"node": null, "index": -1, "pos": crates[i]["pos"], "spin": false, "mod": String(crates[i]["kind"]), "label": "la caisse", "id": 5000 + i, "chest": -1, "crate": i})
+	# Les coffres, partout dans le pays
+	var chests: Array = world.get("chests")
+	for i in range(chests.size()):
+		pickups.append({"node": null, "index": -1, "pos": chests[i]["pos"], "spin": false, "mod": "coffre", "label": "le coffre", "id": next_pickup_id, "chest": i})
+		next_pickup_id += 1
+
+
+func _start_siren() -> void:
+	siren = AudioStreamPlayer.new()
+	siren.stream = Sfx.siren(9.0, 4.0)
+	siren.volume_db = -8.0
+	add_child(siren)
+	siren.play()
+
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(player):
+		return
+	_update_day(delta)
+	resume_grace = maxf(0.0, resume_grace - delta)
+	if resume_grace > 0.0 and Input.is_action_just_pressed("new_game"):
+		# Efface la sauvegarde et recommence au jour 1
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+		get_tree().reload_current_scene()
+		return
+	if Input.is_action_just_pressed("book"):
+		open_book()
+	if Input.is_action_just_pressed("map"):
+		map_view.visible = not map_view.visible
+		map_view.queue_redraw()
+	# Cherche l'arme à ramasser la plus proche
+	var nearest := -1
+	var best := 2.6
+	for i in range(pickups.size()):
+		var p: Dictionary = pickups[i]
+		if bool(p["spin"]) and p["node"] != null:
+			(p["node"] as Node3D).rotate_y(delta * 1.2)
+		var d := player.global_position.distance_to(p["pos"] as Vector3)
+		if d < best:
+			best = d
+			nearest = i
+	if nearest < 0:
+		hud.call("set_hint", "")
+		return
+	var pick: Dictionary = pickups[nearest]
+	if String(pick["mod"]) == "coffre":
+		hud.call("set_hint", "E : fouiller le coffre")
+	elif String(pick["mod"]) == "ravitaillement":
+		hud.call("set_hint", "E : ouvrir la caisse de ravitaillement (santé, énergie, magie)")
+	elif String(pick["mod"]) == "munitions":
+		hud.call("set_hint", "E : ouvrir la caisse de munitions (remplit tes chargeurs)")
+	elif _is_item(String(pick["mod"])):
+		hud.call("set_hint", "E : prendre %s" % pick["label"])
+	elif String(pick["mod"]) != "":
+		hud.call("set_hint", "E : monter %s sur l'arme en main" % pick["label"])
+	else:
+		var info: Dictionary = (player.get("weapons") as Array)[int(pick["index"])]
+		hud.call("set_hint", "E : prendre %s" % info["name"])
+	if Input.is_action_just_pressed("interact"):
+		_take_pickup(nearest)
+
+
+func _take_pickup(i: int) -> void:
+	var pick: Dictionary = pickups[i]
+	var mod := String(pick["mod"])
+	if mod == "ravitaillement":
+		if float(player.get("health")) >= 100.0 and float(player.get("stamina")) >= 100.0 and float(player.get("mana")) >= 100.0:
+			hud.call("show_message", "Tu es déjà en pleine forme. Garde cette caisse pour plus tard.")
+			return
+		player.set("health", 100.0)
+		player.set("stamina", 100.0)
+		player.set("mana", 100.0)
+		player.set("exhausted", false)
+		world.call("open_crate", int(pick["crate"]))
+		hud.call("show_message", "Ravitaillement : santé, énergie et magie au plein.")
+	elif mod == "munitions":
+		var filled := int(player.call("fill_magazines"))
+		if filled == 0:
+			hud.call("show_message", "Tes chargeurs sont déjà pleins. Garde cette caisse pour plus tard.")
+			return
+		world.call("open_crate", int(pick["crate"]))
+		hud.call("show_message", "Munitions : %d chargeurs remplis." % filled)
+	elif mod == "coffre":
+		# Un coffre : on y trouve un objet (un chargeur vide si on avait déjà l'objet prévu)
+		var loot: String = LOOT[int(pick["chest"]) % LOOT.size()]
+		var problem := String(player.call("apply_mod", loot))
+		if problem != "" and loot != "chargeur_vide":
+			loot = "chargeur_vide"
+			problem = String(player.call("apply_mod", loot))
+		if problem != "":
+			hud.call("show_message", problem)
+			return
+		world.call("open_chest", int(pick["chest"]))
+		hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
+		_add_xp(25)
+	elif mod != "":
+		# Une pièce : elle reste par terre si l'arme en main ne peut pas la recevoir
+		var refusal := String(player.call("apply_mod", mod))
+		if refusal != "":
+			hud.call("show_message", refusal)
+			return
+		if mod == "chargeur_vide":
+			hud.call("show_message", "Chargeur vide ramassé : tu le rempliras ce soir.")
+		elif _is_item(mod):
+			hud.call("show_message", "%s : nouveau look pour tes armes (C pour changer)." % pick["label"])
+		else:
+			hud.call("show_message", "%s monté sur ton arme." % pick["label"])
+		_add_xp(25)
+	if pick["node"] != null:
+		(pick["node"] as Node3D).queue_free()
+	taken.append(int(pick["id"]))
+	pickups.remove_at(i)
+	hud.call("set_hint", "")
+	if mod == "":
+		player.call("give_weapon", int(pick["index"]))
+
+
+func _is_item(kind: String) -> bool:
+	return kind.begins_with("peinture_") or kind == "sapin" or kind == "chargeur_vide"
+
+
+func level() -> int:
+	# Niveau personnel : il monte de plus en plus lentement
+	return 1 + int(sqrt(float(xp) / 60.0))
+
+
+func _add_xp(amount: int) -> void:
+	var before := level()
+	xp += amount
+	if level() > before:
+		hud.call("show_message", "Niveau %d atteint !" % level())
+	_refresh_campaign()
+
+
+func _on_weapon_taken(_index: int) -> void:
+	if started:
+		return
+	# Première arme en main : la sirène s'éteint et la mission commence
+	started = true
+	if siren:
+		var tw := create_tween()
+		tw.tween_property(siren, "volume_db", -50.0, 5.0)
+		tw.tween_callback(siren.stop)
+	hud.call("show_message", "Trouve tous les survivants du pays et détruis les camps ennemis. M : la carte.")
+	_fill_enemies()
+	_restore_after_start()
+
+
+# ---------------------------------------------------------------- infectés et soldats
+
+func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D) -> CharacterBody3D:
+	var e: CharacterBody3D = EnemyScript.new()
+	e.set("ranged", is_soldier)
+	e.set("target", first_target)
+	e.set("fallback_target", player)
+	# Plus les jours passent, plus ils sont rapides
+	e.set("speed", minf(5.5, 2.8 + (day - 1) * 0.35 + today_kills * 0.03))
+	e.set("blind", resting)
+	e.position = pos
+	e.add_to_group("enemies")
+	add_child(e)
+	return e
+
+
+func _free_spot(center: Vector3, min_dist: float, max_dist: float) -> Vector3:
+	# Cherche autour d'un point un endroit libre (pas dans une maison ni dans un arbre)
+	var shape := SphereShape3D.new()
+	shape.radius = 0.7
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	var space := get_world_3d().direct_space_state
+	var spot := center
+	for attempt in range(12):
+		var ang := rng.randf() * TAU
+		var dist := rng.randf_range(min_dist, max_dist)
+		spot = center + Vector3(cos(ang) * dist, 1.0, sin(ang) * dist)
+		spot.x = clampf(spot.x, -550.0, 550.0)
+		spot.z = clampf(spot.z, -1090.0, 55.0)
+		spot.y = 1.0
+		query.transform = Transform3D(Basis.IDENTITY, spot)
+		if space.intersect_shape(query, 1).is_empty():
+			break
+	return spot
+
+
+func _spawn_enemy() -> void:
+	# Les ennemis qui rôdent arrivent de tous les côtés, autour du joueur
+	var pos := _free_spot(player.global_position, 30.0, 70.0)
+	# De plus en plus de soldats au fil des jours
+	# Aucun soldat le jour 1 : ils arrivent au jour 2
+	var e := _make_enemy(pos, day >= 2 and rng.randf() < minf(0.5, 0.15 + day * 0.05), player)
+	e.connect("died", _on_enemy_died)
+
+
+func _enemy_target() -> int:
+	# Nombre d'ennemis voulu : il monte chaque jour, et encore plus la nuit
+	# Le jour 1 est calme : presque personne le matin, quelques infectés ensuite
+	var count := MAX_ENEMIES + (day - 1) * 2
+	if day == 1:
+		count = 1 + int(clampf(clock / day_length, 0.0, 1.0) * 5.0)
+	if clock >= day_length:
+		count += 3
+	return mini(count, 18)
+
+
+func _fill_enemies() -> void:
+	if not started or resting:
+		return
+	var missing := _enemy_target() - get_tree().get_nodes_in_group("enemies").size()
+	for i in range(missing):
+		_spawn_enemy()
+
+
+func _on_enemy_died() -> void:
+	_add_score()
+	get_tree().create_timer(2.5).timeout.connect(_fill_enemies)
+
+
+func _add_score() -> void:
+	score += 1
+	today_kills += 1
+	_add_xp(10)
+	hud.call("set_score", score)
+
+
+# ---------------------------------------------------------------- alliés
+
+func _activate_site(i: int) -> void:
+	# Le joueur approche d'un survivant : il est attaqué par deux infectés
+	var pos := _free_spot((world.get("survivor_sites") as Array)[i], 0.0, 3.0)
+	var kinds := ["homme", "femme", "homme", "enfant", "femme", "homme"]
+	site_state[i] = 1
+	var ally: CharacterBody3D = AllyScript.new()
+	ally.set("player", player)
+	ally.set("kind", kinds[i % kinds.size()])
+	ally.set_meta("site", i)
+	ally.position = pos
+	add_child(ally)
+	var attackers: Array = []
+	# Le jour 1, un seul infecté l'attaque ; ensuite deux
+	var offsets := [Vector3(5, 0, 3), Vector3(-4, 0, 5)]
+	if day == 1:
+		offsets = [Vector3(5, 0, 3)]
+	for offset in offsets:
+		var e := _make_enemy(_free_spot(pos + offset, 0.0, 2.0), false, ally)
+		e.set_meta("camp", -2)
+		e.connect("died", _add_score)
+		attackers.append(e)
+	ally.set("attackers", attackers)
+	_connect_ally(ally)
+	var who := {"homme": "Un homme", "femme": "Une femme", "enfant": "Un enfant"}
+	hud.call("show_message", "%s est en danger tout près ! Élimine les infectés qui l'attaquent." % who[kinds[i % kinds.size()]])
+
+
+func _activate_camp(i: int) -> void:
+	# Le joueur approche d'un camp ennemi : ses soldats le défendent
+	var pos: Vector3 = (world.get("enemy_camps") as Array)[i]["pos"]
+	camp_state[i] = 1
+	camp_kills[i] = 0
+	camp_size[i] = mini(4 + day, 8)
+	for k in range(camp_size[i]):
+		var e := _make_enemy(_free_spot(pos, 3.0, 12.0), true, player)
+		e.set_meta("camp", i)
+		e.connect("died", _on_camp_soldier_died.bind(i))
+	hud.call("show_message", "Camp ennemi en vue : %d soldats le défendent." % camp_size[i])
+
+
+func _on_camp_soldier_died(i: int) -> void:
+	_add_score()
+	camp_kills[i] += 1
+	if camp_state[i] == 1 and camp_kills[i] >= camp_size[i]:
+		camp_state[i] = 2
+		world.call("camp_cleared", i)
+		hud.call("show_message", "Camp ennemi détruit ! Le drapeau du pays flotte de nouveau.")
+		_add_xp(150)
+		_refresh_goals()
+
+
+func found_count() -> int:
+	return site_state.count(2)
+
+
+func cleared_count() -> int:
+	return camp_state.count(2)
+
+
+func _refresh_goals() -> void:
+	hud.call("set_saved", "Survivants trouvés : %d / %d\nCamps ennemis détruits : %d / %d\nLieux découverts : %d / %d" % [found_count(), site_state.size(), cleared_count(), camp_state.size(), discovered.size(), (world.get("places") as Array).size()])
+	if not won and site_state.size() > 0 and found_count() == site_state.size() and cleared_count() == camp_state.size():
+		won = true
+		hud.call("show_summary", "LE PAYS EST LIBRE\n\nTu as trouvé tous les survivants\net détruit tous les camps ennemis.\n\nBravo, soldat.")
+		get_tree().create_timer(12.0).timeout.connect(func() -> void: hud.call("hide_summary"))
+
+
+func _connect_ally(ally: CharacterBody3D) -> void:
+	ally.connect("died", _on_ally_died.bind(ally))
+	ally.connect("role_chosen", _on_ally_role.bind(ally))
+	ally.connect("arrived", _on_ally_arrived)
+
+
+func _on_ally_role(role: String, ally: CharacterBody3D) -> void:
+	saved += 1
+	today_saved += 1
+	if ally.has_meta("site"):
+		site_state[int(ally.get_meta("site"))] = 2
+	_add_xp(50)
+	_refresh_goals()
+	match role:
+		"equipe":
+			team += 1
+			hud.call("show_message", "Il rejoint ton équipe et combat à tes côtés.")
+		"refugie":
+			refugees += 1
+			ally.set("destination", CAMP_POS)
+			hud.call("show_message", "À l'abri : en route vers le Camp 54.")
+		"batisseur":
+			builders += 1
+			ally.set("destination", CAMP_POS)
+			hud.call("show_message", "Il part solidifier le Camp 54.")
+		"garde":
+			guards += 1
+			ally.set("destination", GUARD_POSTS[(guards - 1) % GUARD_POSTS.size()])
+			hud.call("show_message", "Il part défendre le Camp 54.")
+	_refresh_campaign()
+
+
+func _on_ally_arrived(role: String) -> void:
+	if role == "batisseur":
+		_add_fortification()
+	_refresh_campaign()
+
+
+func _on_ally_died(ally: CharacterBody3D) -> void:
+	var role := String(ally.get("role"))
+	if role == "equipe":
+		team = maxi(0, team - 1)
+		hud.call("show_message", "Un membre de ton équipe est tombé...")
+	elif role == "garde":
+		guards = maxi(0, guards - 1)
+		hud.call("show_message", "Un garde du Camp 54 est tombé...")
+	else:
+		hud.call("show_message", "Un survivant est tombé... Reviens plus tard, il y en a peut-être un autre.")
+		if ally.has_meta("site"):
+			var site := int(ally.get_meta("site"))
+			site_state[site] = 0
+			site_wait[site] = 40.0
+	_refresh_campaign()
+
+
+# ---------------------------------------------------------------- Camp 54
+
+func _build_camp() -> void:
+	# Le camp des réfugiés, autour de la tente de départ
+	var canvas := _mat(Color(0.3, 0.33, 0.22), 1.0)
+	var wood := _mat(Color(0.5, 0.35, 0.2), 0.85)
+	for spot in [Vector3(-7, 0, 44), Vector3(7, 0, 44), Vector3(-7, 0, 39), Vector3(7, 0, 39)]:
+		var tent := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(3.2, 2.0, 3.6)
+		prism.material = canvas
+		tent.mesh = prism
+		tent.position = (spot as Vector3) + Vector3(0, 1.0, 0)
+		add_child(tent)
+	# Feu de camp
+	_cyl(Vector3(-3.5, 0.1, 38.5), 0.5, 0.2, _mat(Color(0.25, 0.25, 0.25)), false)
+	_box(Vector3(-3.5, 0.3, 38.5), Vector3(0.3, 0.3, 0.3), _mat(Color(1.0, 0.5, 0.1), 0.5, 0.0, 3.0), false)
+	var fire := OmniLight3D.new()
+	fire.light_color = Color(1.0, 0.6, 0.3)
+	fire.light_energy = 1.5
+	fire.omni_range = 9.0
+	fire.position = Vector3(-3.5, 1.0, 38.5)
+	add_child(fire)
+	# Panneau d'entrée
+	_box(Vector3(-3.2, 1.6, 33.5), Vector3(0.15, 3.2, 0.15), wood)
+	_box(Vector3(3.2, 1.6, 33.5), Vector3(0.15, 3.2, 0.15), wood)
+	_box(Vector3(0, 3.0, 33.5), Vector3(6.6, 0.9, 0.1), wood, false)
+	camp_sign = Label3D.new()
+	camp_sign.text = "CAMP 54"
+	camp_sign.font_size = 120
+	camp_sign.pixel_size = 0.005
+	camp_sign.outline_size = 16
+	camp_sign.position = Vector3(0, 3.0, 33.44)
+	camp_sign.rotation.y = PI
+	add_child(camp_sign)
+	# Fortifications et gardes déjà gagnés (partie reprise)
+	for i in range(builders):
+		_add_fortification()
+	for i in range(guards):
+		_spawn_member("garde", GUARD_POSTS[i % GUARD_POSTS.size()])
+
+
+func _add_fortification() -> void:
+	# Chaque bâtisseur ajoute un mur de sacs de sable et une barrière autour du camp
+	if fort_built >= FORT_SPOTS.size():
+		return
+	var spot := FORT_SPOTS[fort_built]
+	fort_built += 1
+	var sand := _mat(Color(0.62, 0.55, 0.4), 1.0)
+	var steel := _mat(Color(0.2, 0.2, 0.22), 0.5, 0.8)
+	var along_x := absf(spot.x) < 11.0
+	var size := Vector3(3.4, 0.45, 0.7) if along_x else Vector3(0.7, 0.45, 3.4)
+	for layer in range(3):
+		_box(spot + Vector3(0, 0.225 + layer * 0.45, 0), size * (1.0 - layer * 0.06), sand)
+	var post := Vector3(1.5, 0, 0) if along_x else Vector3(0, 0, 1.5)
+	_box(spot + post + Vector3(0, 1.0, 0), Vector3(0.08, 2.0, 0.08), steel, false)
+	_box(spot - post + Vector3(0, 1.0, 0), Vector3(0.08, 2.0, 0.08), steel, false)
+	_box(spot + Vector3(0, 1.9, 0), Vector3(3.2, 0.04, 0.04) if along_x else Vector3(0.04, 0.04, 3.2), steel, false)
+
+
+func _spawn_member(role: String, pos: Vector3) -> void:
+	# Un homme déjà sauvé (repris d'une sauvegarde) : garde ou membre de l'équipe
+	var ally: CharacterBody3D = AllyScript.new()
+	ally.set("player", player)
+	ally.set("kind", "homme")
+	ally.set("role", role)
+	ally.position = pos
+	add_child(ally)
+	_connect_ally(ally)
+
+
+func _refresh_campaign() -> void:
+	if hud == null:
+		return
+	var t := clock / day_length
+	var phase := "Nuit"
+	if t < 0.5:
+		phase = "Matin"
+	elif t < 0.84:
+		phase = "Après-midi"
+	elif t < 1.0:
+		phase = "Soir"
+	hud.call("set_day", "Jour %d  ·  %s  ·  %s  ·  Niveau %d" % [day, game_time(), phase, level()])
+	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d" % [refugees, builders, guards, team])
+	if camp_sign:
+		camp_sign.text = "CAMP 54"
+
+
+# ---------------------------------------------------------------- jour et nuit
+
+func game_time() -> String:
+	# L'horloge du jeu : le jour commence à 6 h ; 12 heures du jeu passent en day_length secondes
+	var minutes := int(6.0 * 60.0 + clock / day_length * 720.0) % 1440
+	return "%02d h %02d" % [minutes / 60, minutes % 60]
+
+
+func _update_day(delta: float) -> void:
+	if started and not resting:
+		clock += delta
+	var t := clampf(clock / day_length, 0.0, 1.0)
+	var night := smoothstep(0.72, 1.0, t)
+	# Le soleil descend et faiblit, la lune se lève
+	sun.rotation_degrees.x = lerpf(-55.0, -6.0, t * t)
+	sun.light_energy = lerpf(1.3, 0.0, night)
+	sun.light_color = Color(1, 1, 1).lerp(Color(1.0, 0.55, 0.3), sin(night * PI))
+	moon_light.light_energy = 0.45 * night
+	moon.visible = night > 0.5
+	# Le ciel ne change que par petits paliers (c'est coûteux à recalculer)
+	var step := int(night * 30.0)
+	if step != sky_step:
+		sky_step = step
+		var dusk := sin(night * PI)
+		var horizon := Color(0.7, 0.76, 0.82).lerp(Color(0.95, 0.5, 0.3), dusk * 0.8).lerp(Color(0.05, 0.07, 0.14), night * night)
+		sky_mat.sky_top_color = Color(0.22, 0.42, 0.72).lerp(Color(0.015, 0.025, 0.07), night)
+		sky_mat.sky_horizon_color = horizon
+		sky_mat.ground_horizon_color = horizon
+		env.fog_light_color = horizon
+		env.ambient_light_energy = lerpf(1.0, 2.2, night)
+	if started and int(clock) != int(clock - delta):
+		_refresh_campaign()
+		_every_second()
+		if day == 1 and int(clock) % 60 == 0:
+			_fill_enemies()
+	if started and clock >= day_length and not night_announced:
+		night_announced = true
+		hud.call("show_message", "18 h, la nuit tombe : les infectés sont plus nombreux. Ouvre le livre (L) pour créer le camp de survie.")
+		_fill_enemies()
+		_refresh_campaign()
+
+
+func _every_second() -> void:
+	var here := player.global_position
+	# Les ennemis laissés très loin derrière disparaissent ; d'autres viendront près du joueur
+	var removed := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var enemy := e as Node3D
+		var far := enemy.global_position.distance_to(here)
+		if far > 130.0 and not enemy.has_meta("camp"):
+			enemy.remove_from_group("enemies")
+			enemy.queue_free()
+			removed = true
+		elif far > 190.0:
+			enemy.remove_from_group("enemies")
+			enemy.queue_free()
+	if removed:
+		_fill_enemies()
+	# Les survivants : ils apparaissent quand on s'approche de l'endroit où ils se cachent
+	var sites: Array = world.get("survivor_sites")
+	for i in range(sites.size()):
+		site_wait[i] = maxf(0.0, site_wait[i] - 1.0)
+		var d := (sites[i] as Vector3).distance_to(here)
+		if site_state[i] == 0 and site_wait[i] <= 0.0 and d < 70.0 and not resting:
+			_activate_site(i)
+		elif site_state[i] == 1 and d > 200.0:
+			# On est reparti sans le sauver : il se cache de nouveau
+			for a in get_tree().get_nodes_in_group("allies"):
+				if (a as Node).has_meta("site") and int((a as Node).get_meta("site")) == i and String((a as Node).get("role")) == "":
+					(a as Node).queue_free()
+			site_state[i] = 0
+	# Les camps ennemis
+	var camps: Array = world.get("enemy_camps")
+	for i in range(camps.size()):
+		var d2 := (camps[i]["pos"] as Vector3).distance_to(here)
+		if camp_state[i] == 0 and d2 < 95.0 and not resting and day >= 2:
+			_activate_camp(i)
+		elif camp_state[i] == 1 and d2 > 200.0:
+			camp_state[i] = 0   # on a fui : le camp se reforme
+	# Les lieux qu'on découvre en s'approchant
+	var places: Array = world.get("places")
+	for i in range(places.size()):
+		if not discovered.has(i) and (places[i]["pos"] as Vector3).distance_to(here) < 60.0:
+			discovered.append(i)
+			hud.call("show_message", "Lieu découvert : %s" % places[i]["name"])
+			_add_xp(20)
+			_refresh_goals()
+	# Boussole : vers où on regarde, et où est le Camp 54
+	var names := ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"]
+	var facing := -player.global_transform.basis.z
+	var head := int(round(atan2(facing.x, -facing.z) / (PI / 4.0)))
+	var to_camp := CAMP_POS - here
+	var camp_dir := int(round(atan2(to_camp.x, -to_camp.z) / (PI / 4.0)))
+	hud.call("set_compass", "Tu regardes vers le %s   ·   Camp 54 : %d m au %s" % [names[posmod(head, 8)], int(to_camp.length()), names[posmod(camp_dir, 8)]])
+
+
+# ---------------------------------------------------------------- camp de survie, sauvegarde
+
+func open_book() -> void:
+	# La nuit, le livre crée un bouclier qui cache le joueur et son équipe.
+	# La partie est sauvegardée, puis on regarde la lune et le résumé de la journée.
+	if not started or resting:
+		return
+	if clock < day_length:
+		hud.call("show_message", "Le livre ne s'ouvre qu'à la nuit tombée.")
+		return
+	resting = true
+	player.set("frozen", true)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		(e as Node).set("blind", true)
+	hud.call("show_message", "Tu ouvres le livre : un bouclier vous rend invisibles.")
+	var cam: Camera3D = player.get("camera")
+	var holder: Node3D = player.get("holder")
+	holder.visible = false   # l'arme est rangée pendant le repos
+
+	# Le livre ouvert, devant soi
+	var book := Node3D.new()
+	cam.add_child(book)
+	book.position = Vector3(0, -0.2, -0.5)
+	book.rotation.x = 0.9
+	var cover := _mat(Color(0.35, 0.1, 0.1), 0.7, 0.0, 0.5)
+	var pages := _mat(Color(0.95, 0.9, 0.75), 0.9, 0.0, 0.5)
+	for side in [-1.0, 1.0]:
+		_child_box(book, Vector3(0.085 * side, 0, 0), Vector3(0.17, 0.012, 0.22), cover)
+		_child_box(book, Vector3(0.082 * side, 0.01, 0), Vector3(0.15, 0.012, 0.2), pages)
+
+	# Le bouclier : un dôme qui grandit autour du groupe
+	var dome_mat := StandardMaterial3D.new()
+	dome_mat.albedo_color = Color(0.3, 0.6, 1.0, 0.07)
+	dome_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dome_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dome_mat.emission_enabled = true
+	dome_mat.emission = Color(0.3, 0.6, 1.0)
+	dome_mat.emission_energy_multiplier = 0.5
+	dome_mat.disable_fog = true
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = 7.0
+	dome_mesh.height = 14.0
+	dome_mesh.material = dome_mat
+	var dome := MeshInstance3D.new()
+	dome.mesh = dome_mesh
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dome)
+	dome.global_position = player.global_position - Vector3(0, 0.9, 0)
+	dome.scale = Vector3.ONE * 0.02
+	var grow := create_tween()
+	grow.tween_property(dome, "scale", Vector3.ONE, 1.6).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(1.9).timeout
+
+	# Sauvegarde : la partie reprendra au matin du jour suivant
+	xp += 100   # une journée de plus de survie
+	var filled := int(player.call("fill_magazines"))
+	var summary := _day_summary(filled)
+	save_game(day + 1)
+
+	# On lève les yeux vers la lune
+	book.queue_free()
+	var to_moon := (MOON_POS - cam.global_position).normalized()
+	var yaw_from: float = player.rotation.y
+	var yaw_to := atan2(-to_moon.x, -to_moon.z)
+	var pitch_from := cam.rotation.x
+	var pitch_to := asin(to_moon.y) - 0.46   # la lune reste en haut, le résumé s'écrit dessous
+	var look := create_tween()
+	look.tween_method(func(k: float) -> void:
+		player.rotation.y = lerp_angle(yaw_from, yaw_to, k)
+		cam.rotation.x = lerpf(pitch_from, pitch_to, k), 0.0, 1.0, 2.0).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(2.2).timeout
+	hud.call("show_summary", summary)
+	await get_tree().create_timer(summary_time).timeout
+	hud.call("hide_summary")
+
+	# Le matin se lève : nouvelle journée, plus dure que la précédente
+	day += 1
+	clock = 0.0
+	night_announced = false
+	today_saved = 0
+	today_kills = 0
+	player.call("rest")
+	var back := create_tween()
+	back.tween_property(cam, "rotation:x", 0.0, 0.8)
+	back.parallel().tween_property(dome, "scale", Vector3.ONE * 0.02, 0.8)
+	back.tween_callback(dome.queue_free)
+	await get_tree().create_timer(0.9).timeout
+	for e in get_tree().get_nodes_in_group("enemies"):
+		(e as Node).set("blind", false)
+	holder.visible = true
+	player.set("frozen", false)
+	resting = false
+	_fill_enemies()
+	_refresh_campaign()
+	hud.call("show_message", "Jour %d. Les infectés sont plus nombreux et plus rapides." % day)
+
+
+func _day_summary(filled: int) -> String:
+	var lines: Array[String] = [
+		"JOUR %d TERMINÉ" % day,
+		"Ton niveau : %d" % level(),
+		"",
+		"Survivants sauvés aujourd'hui : %d   (en tout %d / %d)" % [today_saved, found_count(), site_state.size()],
+		"Camps ennemis détruits : %d / %d" % [cleared_count(), camp_state.size()],
+		"Infectés éliminés aujourd'hui : %d" % today_kills,
+		"",
+		"Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes" % [refugees, builders, guards],
+		"Ton équipe : %d" % team,
+		"Depuis le début : %d sauvés, %d éliminés" % [saved, score],
+		"Chargeurs remplis pour demain : %d" % filled,
+		"",
+		"Partie sauvegardée",
+	]
+	return "\n".join(PackedStringArray(lines))
+
+
+func save_game(next_day: int) -> void:
+	var data := {
+		"day": next_day, "score": score, "saved": saved,
+		"refugees": refugees, "builders": builders, "guards": guards, "team": team,
+		"xp": xp, "skins": player.get("unlocked_skins"),
+		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
+		"sites": site_state, "camps": camp_state, "discovered": discovered, "taken": taken,
+		"weapons": player.call("weapons_state"),
+	}
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+
+func _apply_loaded_world() -> void:
+	# Partie reprise : survivants déjà trouvés, camps déjà détruits, lieux déjà découverts
+	if loaded.is_empty():
+		return
+	var sites: Array = loaded.get("sites", [])
+	for i in range(mini(sites.size(), site_state.size())):
+		site_state[i] = 2 if int(sites[i]) == 2 else 0
+	var camps: Array = loaded.get("camps", [])
+	for i in range(mini(camps.size(), camp_state.size())):
+		if int(camps[i]) == 2:
+			camp_state[i] = 2
+			world.call("camp_cleared", i)
+	discovered.clear()
+	for n in (loaded.get("discovered", [0]) as Array):
+		discovered.append(int(n))
+	for n in (loaded.get("taken", []) as Array):
+		taken.append(int(n))
+
+
+func _remove_taken() -> void:
+	# Les objets déjà ramassés ne reviennent pas ; les coffres déjà fouillés restent ouverts
+	for i in range(pickups.size() - 1, -1, -1):
+		if taken.has(int(pickups[i]["id"])):
+			if pickups[i]["node"] != null:
+				(pickups[i]["node"] as Node3D).queue_free()
+			if int(pickups[i]["chest"]) >= 0:
+				world.call("open_chest", int(pickups[i]["chest"]))
+			if pickups[i].has("crate"):
+				world.call("open_crate", int(pickups[i]["crate"]))
+			pickups.remove_at(i)
+
+
+func _resume() -> void:
+	var states: Array = loaded.get("weapons", [])
+	var first := 0
+	for index in range(states.size()):
+		if bool((states[index] as Dictionary).get("owned", false)):
+			first = index
+			break
+	player.call("give_weapon", first)
+	hud.call("show_message", "Partie reprise au matin du jour %d.  (N dans les 10 secondes : nouvelle partie)" % day)
+
+
+func _load_game() -> void:
+	if not FileAccess.file_exists(save_path):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	loaded = parsed
+	day = int(loaded.get("day", 1))
+	score = int(loaded.get("score", 0))
+	saved = int(loaded.get("saved", 0))
+	refugees = int(loaded.get("refugees", 0))
+	builders = int(loaded.get("builders", 0))
+	guards = int(loaded.get("guards", 0))
+	team = int(loaded.get("team", 0))
+	xp = int(loaded.get("xp", 0))
+
+
+func _restore_after_start() -> void:
+	# Partie reprise : on retrouve ses armes, leurs pièces et son équipe
+	if loaded.is_empty():
+		return
+	var skins: Array = []
+	for n in (loaded.get("skins", [0, 1]) as Array):
+		skins.append(int(n))
+	player.set("unlocked_skins", skins)
+	var states: Array = loaded.get("weapons", [])
+	for index in range(states.size()):
+		var state: Dictionary = states[index]
+		if not bool(state.get("owned", false)):
+			continue
+		player.call("restore_weapon", index, state)
+		for i in range(pickups.size() - 1, -1, -1):
+			if int(pickups[i]["index"]) == index:
+				(pickups[i]["node"] as Node3D).queue_free()
+				pickups.remove_at(i)
+	for i in range(team):
+		_spawn_member("equipe", player.global_position + Vector3(1.5 + i, 0.2, -1.5))

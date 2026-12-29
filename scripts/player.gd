@@ -1,0 +1,989 @@
+extends CharacterBody3D
+# Le joueur : déplacement, caméra à la souris, saut, armes, tir par raycast, magie.
+
+signal weapon_taken(index: int)
+
+const WeaponModels := preload("res://scripts/weapon_models.gd")
+const Sfx := preload("res://scripts/sfx.gd")
+const FireballScript := preload("res://scripts/fireball.gd")
+
+const WALK_SPEED := 5.5
+const SPRINT_SPEED := 8.5
+const JUMP_VELOCITY := 5.2
+const MOUSE_SENS := 0.0025
+const MAX_HEALTH := 100.0
+const MAX_MANA := 100.0
+const MAX_STAMINA := 100.0
+const FIREBALL_COST := 30.0
+const HEAL_COST := 40.0
+const HOLD_POS := Vector3(0.15, -0.17, -0.3)
+# Durées du sort de boule de feu (en secondes) : les mains montent, la boule grossit,
+# les mains poussent vers l'avant, puis elles redescendent
+const CAST_RISE := 0.25
+const CAST_GROW := 0.8
+const CAST_PUSH := 0.18
+const CAST_LEAVE := 0.35
+const HEART_TIME := 30.0     # le soin du cœur demande 30 secondes au calme
+const SAFE_DISTANCE := 20.0  # aucun ennemi plus près que ça = lieu sûr
+
+# Peintures d'arme : couleur principale et couleur secondaire (touche C pour changer)
+const SKINS: Array[Dictionary] = [
+	{"name": "Origine"},
+	{"name": "Rouge et bleu", "main": Color(0.08, 0.28, 0.75), "accent": Color(0.8, 0.08, 0.08)},
+	{"name": "Désert", "main": Color(0.72, 0.6, 0.4), "accent": Color(0.35, 0.3, 0.2)},
+	{"name": "Or", "main": Color(0.9, 0.7, 0.15), "accent": Color(0.12, 0.1, 0.08)},
+	{"name": "Néon", "main": Color(0.1, 0.1, 0.12), "accent": Color(0.2, 1.0, 0.4)},
+	{"name": "Camouflage sapin", "main": Color(0.16, 0.26, 0.14), "accent": Color(0.3, 0.22, 0.12)},
+]
+
+var hud: Node
+var health: float = MAX_HEALTH
+var mana: float = MAX_MANA
+var stamina: float = MAX_STAMINA   # endurance : baisse quand on court
+var exhausted: bool = false         # à bout de souffle, on ne peut plus courir
+var cast_kind: String = "fire"      # "fire" = attaque, "water" = énergie, "heart" = santé
+var cast_grow: float = CAST_GROW    # durée pendant laquelle la boule grossit
+var camera: Camera3D
+var holder: Node3D
+var flash_light: OmniLight3D
+var flash_mesh: MeshInstance3D
+var flash_time: float = 0.0
+var weapons: Array[Dictionary] = []
+var current: int = 0
+var has_weapon: bool = false   # faux tant qu'on n'a ramassé aucune arme
+var cooldown: float = 0.0
+var reload_left: float = 0.0
+var cycle_left: float = 0.0      # animation de la culasse (arme à verrou)
+var kick: float = 0.0            # recul visuel de l'arme
+var recoil_recover: float = 0.0  # part du recul de la caméra qui redescend toute seule
+var bob_time: float = 0.0
+var since_hit: float = 0.0
+var dead: bool = false
+var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
+var frozen: bool = false   # vrai pendant le repos au camp de survie
+var sounds: Dictionary = {}
+var cast_time: float = -1.0      # temps écoulé depuis le début du sort (-1 = pas de sort)
+var cast_fired: bool = false
+var cast_lower: float = 0.0      # à quel point l'arme est rangée (0 à 1)
+var hands: Node3D
+var hand_left: Node3D
+var hand_right: Node3D
+var charge_ball: MeshInstance3D
+var charge_light: OmniLight3D
+var rng := RandomNumberGenerator.new()
+var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+
+func _ready() -> void:
+	rng.randomize()
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.8
+	shape.shape = capsule
+	add_child(shape)
+
+	camera = Camera3D.new()
+	camera.position = Vector3(0, 0.7, 0)
+	camera.fov = 75.0
+	camera.near = 0.02
+	add_child(camera)
+	camera.current = true
+
+	holder = Node3D.new()
+	holder.position = HOLD_POS
+	camera.add_child(holder)
+
+	# Lueur et flamme au bout du canon
+	flash_light = OmniLight3D.new()
+	flash_light.omni_range = 8.0
+	flash_light.light_energy = 0.0
+	holder.add_child(flash_light)
+	flash_mesh = MeshInstance3D.new()
+	var fm := SphereMesh.new()
+	fm.radius = 0.035
+	fm.height = 0.07
+	fm.material = _glow_material(Color(1, 0.8, 0.4))
+	flash_mesh.mesh = fm
+	flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flash_mesh.visible = false
+	holder.add_child(flash_mesh)
+
+	_build_hands()
+	_make_sounds()
+	_define_weapons()
+	_apply_skin(weapons[2], 1)  # le fusil de 2027 commence en rouge et bleu
+	_refresh_hud()
+	# Pendant le test automatique, on laisse la souris libre
+	if not get_tree().root.has_meta("test_mode"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ---------------------------------------------------------------- sons
+
+func _make_sounds() -> void:
+	_add_sound("shot_1940", Sfx.gunshot(0.7, 70.0, 0.55), -2.0)
+	_add_sound("shot_2027", Sfx.gunshot(0.4, 95.0, 0.8), -5.0)
+	_add_sound("shot_2040", Sfx.pulse(0.35), -6.0)
+	_add_sound("bolt", Sfx.click(0.09, 900.0), -6.0)
+	_add_sound("mag", Sfx.click(0.12, 420.0), -4.0)
+	_add_sound("empty", Sfx.click(0.05, 1600.0), -10.0)
+	_add_sound("shot_silenced", Sfx.gunshot(0.16, 150.0, 0.3), -16.0)
+
+
+func _add_sound(key: String, stream: AudioStream, volume_db: float) -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.max_polyphony = 6
+	add_child(p)
+	sounds[key] = p
+
+
+func _play(key: String) -> void:
+	if sounds.has(key):
+		var p := sounds[key] as AudioStreamPlayer
+		p.pitch_scale = rng.randf_range(0.96, 1.04)
+		p.play()
+
+
+func _play_later(key: String, delay: float) -> void:
+	get_tree().create_timer(delay).timeout.connect(_play.bind(key))
+
+
+# ---------------------------------------------------------------- armes
+
+func _add_weapon(built: Dictionary, data: Dictionary) -> void:
+	var model := built["model"] as Node3D
+	holder.add_child(model)
+	model.visible = false
+	data["model"] = model
+	data["mats"] = built["mats"]
+	data["mag_node"] = built["mag_node"]
+	data["ammo"] = data["mag"]
+	# Chargeurs de rechange : chacun garde ses balles. Un chargeur vidé reste en stock.
+	var spare: Array = []
+	for i in range(int(data["reserve"]) / int(data["mag"])):
+		spare.append(int(data["mag"]))
+	data["mags"] = spare
+	data["skin"] = 0
+	data["mods"] = []       # pièces montées sur l'arme
+	data["mod_kinds"] = []
+	data["silenced"] = false
+	data["owned"] = false   # il faut trouver l'arme sur la carte
+	weapons.append(data)
+
+
+func _define_weapons() -> void:
+	var models := WeaponModels.new()
+	# kick = recul visuel, recoil = montée de la caméra, spread = dispersion (radians)
+	_add_weapon(models.build_smg(), {
+		"name": "Mitraillette Résistance", "era": "1940", "damage": 17, "interval": 0.11,
+		"auto": true, "mag": 32, "reserve": 160, "reload": 2.1,
+		"kick": 0.03, "recoil": 0.01, "spread": 0.02, "bolt": false, "shell": true,
+		"muzzle": Vector3(0, 0.03, -0.43), "top": Vector3(0, 0.052, 0.03), "under": Vector3(0, -0.005, -0.23), "hold": Vector3(0.02, -0.02, -0.12), "sound": "shot_2027",
+		"tracer": Color(1.0, 0.85, 0.5),
+	})
+	_add_weapon(models.build_1940(), {
+		"name": "Carabine Vétéran", "era": "1940", "damage": 60, "interval": 1.1,
+		"auto": false, "mag": 5, "reserve": 40, "reload": 2.4,
+		"kick": 0.09, "recoil": 0.045, "spread": 0.0015, "bolt": true, "shell": true,
+		"muzzle": Vector3(0, 0.03, -0.8), "top": Vector3(0, 0.056, -0.03), "under": Vector3(0, -0.028, -0.3), "hold": Vector3(0, 0, -0.04), "sound": "shot_1940",
+		"tracer": Color(1.0, 0.8, 0.4),
+	})
+	_add_weapon(models.build_2027(), {
+		"name": "Fusil d'assaut Sentinelle", "era": "2027", "damage": 20, "interval": 0.1,
+		"auto": true, "mag": 30, "reserve": 180, "reload": 2.0,
+		"kick": 0.035, "recoil": 0.012, "spread": 0.012, "bolt": false, "shell": true,
+		"muzzle": Vector3(0, 0.012, -0.66), "top": Vector3(0, 0.054, -0.2), "under": Vector3(0, -0.024, -0.2), "hold": Vector3(0.035, -0.05, -0.14), "sound": "shot_2027",
+		"tracer": Color(1.0, 0.9, 0.6),
+	})
+	_add_weapon(models.build_2040(), {
+		"name": "Fusil à impulsion Aurore", "era": "2040", "damage": 35, "interval": 0.25,
+		"auto": true, "mag": 20, "reserve": 100, "reload": 1.5,
+		"kick": 0.02, "recoil": 0.006, "spread": 0.004, "bolt": false, "shell": false,
+		"muzzle": Vector3(0, 0.0, -0.54), "top": Vector3(0, 0.058, 0.12), "under": Vector3(0, -0.046, -0.2), "hold": Vector3(0.01, -0.01, -0.08), "sound": "shot_2040",
+		"tracer": Color(0.2, 0.9, 1.0),
+	})
+
+
+func _apply_skin(w: Dictionary, index: int) -> void:
+	w["skin"] = index
+	var skin: Dictionary = SKINS[index]
+	var mats: Dictionary = w["mats"]
+	for slot in [1, 2]:
+		var key: String = "main" if slot == 1 else "accent"
+		for m in (mats[slot] as Array):
+			var mat := m as StandardMaterial3D
+			mat.albedo_color = skin[key] if skin.has(key) else mat.get_meta("orig")
+	# Le camouflage sapin ajoute de vraies branches sur l'arme
+	if index == 5 and not w.has("branches"):
+		var branches := Node3D.new()
+		(w["model"] as Node3D).add_child(branches)
+		var top: Vector3 = w["top"]
+		var muzzle: Vector3 = w["muzzle"]
+		var mk := WeaponModels.new()
+		mk.mats = {1: [], 2: []}
+		for i in range(7):
+			var k := float(i) / 6.0
+			var at := top.lerp(muzzle, 0.15 + k * 0.6) + Vector3(0.02 * (1 if i % 2 == 0 else -1), -0.01, 0)
+			mk.box(branches, at, Vector3(0.006, 0.006, 0.09), Color(0.3, 0.2, 0.1), "wood", 0, Vector3(0.3, 0.6 * (1 if i % 2 == 0 else -1), 0))
+			for n in range(4):
+				mk.box(branches, at + Vector3(0, 0.004, -0.03 + n * 0.02), Vector3(0.05, 0.003, 0.008), Color(0.1, 0.32, 0.12), "poly", 0, Vector3(0.2, 0.5 + n * 0.4, 0.5 * (1 if i % 2 == 0 else -1)))
+		w["branches"] = branches
+	if w.has("branches"):
+		(w["branches"] as Node3D).visible = index == 5
+	_refresh_hud()
+
+
+func _next_skin(w: Dictionary) -> void:
+	# Passe à la peinture suivante pour l'arme en main
+	# (seulement parmi les peintures déjà trouvées)
+	var next := int(w["skin"])
+	for i in range(SKINS.size()):
+		next = (next + 1) % SKINS.size()
+		if unlocked_skins.has(next):
+			break
+	_apply_skin(w, next)
+
+
+func _select(index: int) -> void:
+	if index < 0 or index >= weapons.size() or not bool(weapons[index]["owned"]):
+		return
+	for w in weapons:
+		(w["model"] as Node3D).visible = false
+		if w["mag_node"] != null:
+			(w["mag_node"] as Node3D).visible = true
+	current = index
+	(weapons[current]["model"] as Node3D).visible = true
+	reload_left = 0.0
+	cycle_left = 0.0
+	cooldown = 0.3
+	# L'arme remonte depuis le bas de l'écran
+	holder.position = HOLD_POS + (weapons[current]["hold"] as Vector3) + Vector3(0, -0.25, 0)
+	_refresh_hud()
+
+
+func give_weapon(index: int) -> void:
+	# Le joueur ramasse une arme : elle devient utilisable et passe en main
+	if index < 0 or index >= weapons.size():
+		return
+	weapons[index]["owned"] = true
+	has_weapon = true
+	_select(index)
+	_play("mag")
+	weapon_taken.emit(index)
+
+
+func _best_mag(w: Dictionary) -> int:
+	# Le chargeur de rechange le plus rempli (et plus rempli que celui en place), sinon -1
+	var spare: Array = w["mags"]
+	var best := -1
+	var most: int = int(w["ammo"])
+	for i in range(spare.size()):
+		if int(spare[i]) > most:
+			most = int(spare[i])
+			best = i
+	return best
+
+
+func weapons_state() -> Array:
+	# Ce qu'il faut garder des armes dans la sauvegarde
+	var out: Array = []
+	for w in weapons:
+		out.append({"owned": w["owned"], "mods": w["mod_kinds"], "ammo": w["ammo"], "mags": w["mags"], "skin": w["skin"]})
+	return out
+
+
+func restore_weapon(index: int, state: Dictionary) -> void:
+	# Remet une arme comme elle était dans la sauvegarde
+	var w: Dictionary = weapons[index]
+	w["owned"] = true
+	var previous := current
+	current = index
+	for kind in (state.get("mods", []) as Array):
+		apply_mod(String(kind))
+	w["ammo"] = mini(int(state.get("ammo", w["ammo"])), int(w["mag"]))
+	if state.has("mags"):
+		var spare: Array = []
+		for n in (state["mags"] as Array):
+			spare.append(int(n))
+		w["mags"] = spare
+	_apply_skin(w, int(state.get("skin", w["skin"])))
+	current = previous
+	_refresh_hud()
+
+
+func rest() -> void:
+	# Une nuit de repos : tout revient au plein
+	health = MAX_HEALTH
+	mana = MAX_MANA
+	stamina = MAX_STAMINA
+	exhausted = false
+	fill_magazines()
+
+
+func fill_magazines() -> int:
+	# Le soir, on remplit tous les chargeurs vides ou entamés. Renvoie combien on en a rempli.
+	var filled := 0
+	for w in weapons:
+		if not bool(w["owned"]):
+			continue
+		var spare: Array = w["mags"]
+		for i in range(spare.size()):
+			if int(spare[i]) < int(w["mag"]):
+				spare[i] = int(w["mag"])
+				filled += 1
+		if int(w["ammo"]) < int(w["mag"]):
+			w["ammo"] = int(w["mag"])
+			filled += 1
+	_refresh_hud()
+	return filled
+
+
+func apply_mod(kind: String) -> String:
+	# Monte une pièce sur l'arme en main. Renvoie "" si c'est fait, sinon la raison du refus.
+	if not has_weapon:
+		return "Il te faut d'abord une arme."
+	var w: Dictionary = weapons[current]
+	var mods: Array = w["mods"]
+	# Canne de peinture ou branche de sapin : une nouvelle peinture pour toutes les armes
+	if kind.begins_with("peinture_") or kind == "sapin":
+		var skin_index := 5 if kind == "sapin" else int(kind.trim_prefix("peinture_"))
+		if unlocked_skins.has(skin_index):
+			return "Tu as déjà cette peinture."
+		unlocked_skins.append(skin_index)
+		_apply_skin(w, skin_index)
+		_play("mag")
+		return ""
+	# Chargeur vide trouvé : un chargeur de plus en stock, à remplir le soir
+	if kind == "chargeur_vide":
+		(w["mags"] as Array).append(0)
+		_play("mag")
+		_refresh_hud()
+		return ""
+	var names := {"viseur": "Viseur", "poignee": "Poignée", "chargeur": "Chargeur long", "silencieux": "Silencieux"}
+	if not names.has(kind):
+		return "Pièce inconnue."
+	if mods.has(names[kind]):
+		return "Cette arme a déjà cette pièce."
+	var model := w["model"] as Node3D
+	var mk := WeaponModels.new()
+	mk.mats = {1: [], 2: []}
+	var dark := Color(0.06, 0.06, 0.07)
+	match kind:
+		"viseur":
+			# Viseur point rouge : tirs deux fois plus précis
+			w["spread"] = float(w["spread"]) * 0.5
+			var t: Vector3 = w["top"]
+			mk.box(model, t + Vector3(0, 0.006, 0), Vector3(0.026, 0.012, 0.05), dark, "poly")
+			mk.box(model, t + Vector3(-0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
+			mk.box(model, t + Vector3(0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
+			mk.box(model, t + Vector3(0, 0.049, 0), Vector3(0.031, 0.003, 0.04), dark, "poly")
+			mk.box(model, t + Vector3(0, 0.03, -0.01), Vector3(0.003, 0.003, 0.0005), Color(1, 0.1, 0.1), "poly", 0, Vector3.ZERO, 6.0)
+		"poignee":
+			# Poignée avant : moins de recul
+			w["recoil"] = float(w["recoil"]) * 0.6
+			w["kick"] = float(w["kick"]) * 0.7
+			var u: Vector3 = w["under"]
+			mk.box(model, u + Vector3(0, -0.006, 0), Vector3(0.028, 0.012, 0.04), dark, "poly")
+			mk.box(model, u + Vector3(0, -0.055, 0.006), Vector3(0.024, 0.09, 0.028), dark, "poly", 0, Vector3(0.12, 0, 0))
+		"chargeur":
+			# Chargeur long : moitié plus de munitions
+			w["mag"] = int(round(float(w["mag"]) * 1.5))
+			w["ammo"] = w["mag"]
+			if w["mag_node"] != null:
+				(w["mag_node"] as Node3D).scale *= 1.3
+		"silencieux":
+			# Silencieux : tir étouffé, sans flamme
+			w["silenced"] = true
+			var mz: Vector3 = w["muzzle"]
+			mk.tube(model, mz + Vector3(0, 0, -0.085), 0.017, 0.17, dark, "steel")
+			w["muzzle"] = mz + Vector3(0, 0, -0.17)
+	mods.append(names[kind])
+	(w["mod_kinds"] as Array).append(kind)
+	_play("mag")
+	_refresh_hud()
+	return ""
+
+
+# ---------------------------------------------------------------- entrées
+
+func _unhandled_input(event: InputEvent) -> void:
+	if frozen:
+		return
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseMotion and captured:
+		var mm := event as InputEventMouseMotion
+		rotate_y(-mm.relative.x * MOUSE_SENS)
+		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * MOUSE_SENS, -1.5, 1.5)
+	elif event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.is_pressed() and not captured:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _physics_process(delta: float) -> void:
+	if dead or frozen:
+		return
+
+	# Déplacement
+	if not is_on_floor():
+		velocity.y -= gravity * delta
+	elif Input.is_action_just_pressed("jump"):
+		velocity.y = JUMP_VELOCITY
+
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
+	# Courir vide l'endurance ; à zéro, il faut reprendre son souffle
+	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted
+	if sprinting:
+		stamina = maxf(0.0, stamina - 16.0 * delta)
+		if stamina <= 0.0:
+			exhausted = true
+	else:
+		stamina = minf(MAX_STAMINA, stamina + 9.0 * delta)
+		if stamina >= 30.0:
+			exhausted = false
+	if hud:
+		hud.call("set_stamina", stamina, exhausted)
+	var speed: float = SPRINT_SPEED if sprinting else WALK_SPEED
+	if dir != Vector3.ZERO:
+		velocity.x = dir.x * speed
+		velocity.z = dir.z * speed
+		bob_time += delta * speed
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, speed)
+		velocity.z = move_toward(velocity.z, 0.0, speed)
+	move_and_slide()
+
+	# Régénération lente de la vie après 5 secondes sans dégât
+	since_hit += delta
+	if since_hit > 5.0 and health < MAX_HEALTH:
+		health = minf(MAX_HEALTH, health + 8.0 * delta)
+		_refresh_hud()
+
+	# La mana revient toute seule
+	if mana < MAX_MANA:
+		mana = minf(MAX_MANA, mana + 6.0 * delta)
+		_refresh_hud()
+
+	_update_cast(delta)
+	_update_weapon(delta)
+
+
+func _update_weapon(delta: float) -> void:
+	if not has_weapon:
+		return
+	var w: Dictionary = weapons[current]
+	cooldown = maxf(0.0, cooldown - delta)
+	cycle_left = maxf(0.0, cycle_left - delta)
+
+	# Fin du rechargement
+	if reload_left > 0.0:
+		reload_left -= delta
+		if reload_left <= 0.0:
+			# On échange le chargeur : celui qu'on retire reste en stock avec ses balles
+			var best := _best_mag(w)
+			if best >= 0:
+				var spare: Array = w["mags"]
+				var old: int = int(w["ammo"])
+				w["ammo"] = int(spare[best])
+				spare[best] = old
+			_refresh_hud()
+
+	# Changement d'arme
+	for i in range(weapons.size()):
+		if Input.is_action_just_pressed("weapon_%d" % (i + 1)) and i != current:
+			_select(i)
+			return
+
+	if Input.is_action_just_pressed("reload"):
+		_start_reload(w)
+	if Input.is_action_just_pressed("skin"):
+		_next_skin(w)
+
+	# Magie : boule de feu (clic droit) et soin (Q)
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if captured and Input.is_action_just_pressed("spell_fire") and mana >= FIREBALL_COST:
+		if _start_cast("fire"):
+			mana -= FIREBALL_COST
+	# Sort d'eau : redonne toute l'énergie (endurance) pour courir
+	if Input.is_action_just_pressed("spell_heal") and mana >= HEAL_COST and stamina < MAX_STAMINA:
+		if _start_cast("water"):
+			mana -= HEAL_COST
+	# Sort du cœur : santé et magie au plein, seulement dans un lieu sûr, en 30 secondes
+	if Input.is_action_just_pressed("spell_heart") and (health < MAX_HEALTH or mana < MAX_MANA):
+		_start_cast("heart")
+
+	# Tir
+	var wants: bool = Input.is_action_pressed("shoot") if bool(w["auto"]) else Input.is_action_just_pressed("shoot")
+	if captured and wants and cooldown <= 0.0 and reload_left <= 0.0 and cast_time < 0.0:
+		if int(w["ammo"]) > 0:
+			_fire(w)
+		elif _best_mag(w) >= 0:
+			_start_reload(w)
+		elif Input.is_action_just_pressed("shoot"):
+			_play("empty")
+
+	_animate_weapon(w, delta)
+
+
+func _animate_weapon(w: Dictionary, delta: float) -> void:
+	# Le recul de la caméra redescend en partie tout seul
+	if recoil_recover > 0.0:
+		var step := minf(recoil_recover, delta * 0.25)
+		camera.rotation.x -= step
+		recoil_recover -= step
+
+	kick = move_toward(kick, 0.0, delta * 0.45)
+	flash_light.light_energy = move_toward(flash_light.light_energy, 0.0, delta * 80.0)
+	if flash_time > 0.0:
+		flash_time -= delta
+		flash_mesh.visible = flash_time > 0.0
+
+	# Position et inclinaison de l'arme : balancement de la marche + recul
+	var pos := HOLD_POS + (w["hold"] as Vector3) + Vector3(cos(bob_time * 1.2) * 0.004, sin(bob_time * 2.4) * 0.005, kick)
+	var rot := Vector3(kick * 1.8, 0, 0)
+
+	# Rechargement : l'arme bascule, le chargeur disparaît puis revient
+	var mag_node := w["mag_node"] as Node3D
+	if reload_left > 0.0:
+		var p := 1.0 - reload_left / float(w["reload"])
+		var dip := sin(p * PI)
+		pos.y -= 0.07 * dip
+		rot.x += 0.35 * dip
+		rot.z += 0.55 * dip
+		if mag_node != null and not bool(w["bolt"]):
+			mag_node.visible = p < 0.25 or p > 0.6
+	elif mag_node != null:
+		mag_node.visible = true
+
+	# Arme à verrou : on manœuvre la culasse après chaque tir
+	if cycle_left > 0.0:
+		var c := sin((1.0 - cycle_left / 0.75) * PI)
+		rot.z -= 0.3 * c
+		rot.x += 0.08 * c
+		pos.z += 0.03 * c
+
+	# Pendant un sort, l'arme est rangée vers le bas
+	pos.y -= 0.5 * cast_lower
+	rot.x -= 0.7 * cast_lower
+	rot.z += 0.4 * cast_lower
+
+	var blend := minf(1.0, delta * 16.0)
+	holder.position = holder.position.lerp(pos, blend)
+	holder.rotation = holder.rotation.lerp(rot, blend)
+
+
+func _start_reload(w: Dictionary) -> void:
+	if cast_time >= 0.0:
+		return
+	if reload_left > 0.0 or int(w["ammo"]) >= int(w["mag"]) or _best_mag(w) < 0:
+		return
+	var time := float(w["reload"])
+	reload_left = time
+	cycle_left = 0.0
+	_play_later("mag", time * 0.25)
+	_play_later("mag", time * 0.6)
+	_play_later("bolt", time * 0.88)
+	_refresh_hud()
+
+
+func _fire(w: Dictionary) -> void:
+	w["ammo"] = int(w["ammo"]) - 1
+	cooldown = float(w["interval"])
+	kick = float(w["kick"])
+	var color: Color = w["tracer"]
+	var muzzle: Vector3 = w["muzzle"]
+	var silenced := bool(w["silenced"])
+	_play("shot_silenced" if silenced else String(w["sound"]))
+
+	# Flamme et lueur au bout du canon
+	flash_light.position = muzzle + Vector3(0, 0, -0.1)
+	flash_light.light_color = color
+	flash_light.light_energy = 6.0
+	(flash_mesh.mesh as SphereMesh).material = _glow_material(color)
+	flash_mesh.position = muzzle + Vector3(0, 0, -0.07)
+	flash_mesh.scale = Vector3(rng.randf_range(0.7, 1.3), rng.randf_range(0.7, 1.3), rng.randf_range(1.8, 3.2))
+	flash_mesh.rotation.z = rng.randf_range(0.0, TAU)
+	flash_mesh.visible = true
+	flash_time = 0.04
+	if silenced:
+		# Avec un silencieux : presque pas de lueur, pas de flamme
+		flash_light.light_energy = 0.4
+		flash_mesh.visible = false
+		flash_time = 0.0
+
+	# Recul : la caméra monte, et dévie un peu sur le côté
+	var up := float(w["recoil"])
+	camera.rotation.x = clampf(camera.rotation.x + up, -1.5, 1.5)
+	rotate_y(rng.randf_range(-up, up) * 0.35)
+	recoil_recover += up * 0.65
+
+	# Arme à verrou : animation et bruit de la culasse, puis la douille sort
+	if bool(w["bolt"]):
+		cycle_left = 0.75
+		_play_later("bolt", 0.3)
+		_play_later("bolt", 0.6)
+		if bool(w["shell"]):
+			get_tree().create_timer(0.35).timeout.connect(_eject_shell)
+	elif bool(w["shell"]):
+		_eject_shell()
+
+	# Raycast depuis le centre de l'écran, avec une petite dispersion
+	var cam_basis := camera.global_transform.basis
+	var spread := float(w["spread"])
+	if Vector2(velocity.x, velocity.z).length() > 1.0:
+		spread *= 2.0
+	var forward := (-cam_basis.z + cam_basis.x * rng.randf_range(-spread, spread) + cam_basis.y * rng.randf_range(-spread, spread)).normalized()
+	var from := camera.global_position
+	var end_pos := from + forward * 200.0
+	var query := PhysicsRayQueryParameters3D.create(from, end_pos)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		end_pos = hit["position"]
+		var col: Object = hit["collider"]
+		if col != null and col.has_method("take_damage") and not (col as Node).is_in_group("allies"):
+			col.call("take_damage", int(w["damage"]), end_pos)
+			if hud:
+				hud.call("show_hit")
+		_spawn_impact(end_pos, color)
+	_spawn_tracer(holder.to_global(muzzle), end_pos, color)
+	_refresh_hud()
+
+
+func _eject_shell() -> void:
+	# Une douille en laiton saute sur la droite et tombe au sol
+	if dead or not is_inside_tree():
+		return
+	var shell := RigidBody3D.new()
+	shell.collision_layer = 0   # invisible pour les tirs
+	shell.collision_mask = 1
+	shell.mass = 0.02
+	var cs := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 0.008
+	cs.shape = shape
+	shell.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.005
+	cm.bottom_radius = 0.006
+	cm.height = 0.035
+	cm.radial_segments = 8
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.8, 0.6, 0.2)
+	m.metallic = 0.9
+	m.roughness = 0.3
+	cm.material = m
+	mi.mesh = cm
+	mi.rotation.x = PI / 2.0
+	shell.add_child(mi)
+	get_parent().add_child(shell)
+	shell.global_position = holder.to_global(Vector3(0.03, 0.04, -0.02))
+	var cam_basis := camera.global_transform.basis
+	shell.linear_velocity = velocity + cam_basis.x * rng.randf_range(1.8, 2.6) + cam_basis.y * rng.randf_range(1.2, 2.0)
+	shell.angular_velocity = Vector3(rng.randf_range(-20, 20), rng.randf_range(-20, 20), rng.randf_range(-20, 20))
+	get_tree().create_timer(2.5).timeout.connect(shell.queue_free)
+
+
+# ---------------------------------------------------------------- magie
+
+func _hand_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, rot: Vector3 = Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.85
+	bm.material = m
+	mi.mesh = bm
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+func _build_hand(side: float) -> Node3D:
+	# side = -1 pour la main gauche, +1 pour la droite. La paume regarde vers l'intérieur.
+	var glove := Color(0.52, 0.43, 0.29)
+	var pad := Color(0.3, 0.25, 0.17)
+	var sleeve := Color(0.2, 0.24, 0.17)
+	var hand := Node3D.new()
+	_hand_box(hand, Vector3(side * 0.012, -0.02, 0.24), Vector3(0.075, 0.085, 0.36), sleeve)        # avant-bras
+	_hand_box(hand, Vector3(side * 0.008, -0.005, 0.06), Vector3(0.062, 0.09, 0.05), pad)           # poignet
+	_hand_box(hand, Vector3(0, 0, 0), Vector3(0.03, 0.1, 0.095), glove)                             # paume
+	_hand_box(hand, Vector3(side * 0.017, 0, 0), Vector3(0.008, 0.07, 0.06), pad)                   # renfort du dos de la main
+	for i in range(4):
+		# Doigts : deux phalanges, repliées vers l'intérieur
+		var y := 0.037 - i * 0.025
+		_hand_box(hand, Vector3(-side * 0.012, y, -0.07), Vector3(0.02, 0.021, 0.055), glove, Vector3(0, side * 0.45, 0))
+		_hand_box(hand, Vector3(-side * 0.038, y, -0.105), Vector3(0.018, 0.019, 0.045), glove, Vector3(0, side * 1.0, 0))
+	_hand_box(hand, Vector3(-side * 0.02, 0.062, -0.02), Vector3(0.022, 0.022, 0.06), glove, Vector3(0.5, side * 0.6, 0))  # pouce
+	hand.rotation = Vector3(0.35, 0, side * 0.2)
+	return hand
+
+
+func _build_hands() -> void:
+	hands = Node3D.new()
+	hands.visible = false
+	camera.add_child(hands)
+	hand_left = _build_hand(-1.0)
+	hand_right = _build_hand(1.0)
+	hands.add_child(hand_left)
+	hands.add_child(hand_right)
+
+	# La boule de feu qui grossit entre les mains : un cœur clair dans une enveloppe orange
+	charge_ball = MeshInstance3D.new()
+	var outer := SphereMesh.new()
+	outer.radius = 0.085
+	outer.height = 0.17
+	var om := _glow_material(Color(1.0, 0.4, 0.05))
+	om.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	om.albedo_color.a = 0.7
+	outer.material = om
+	charge_ball.mesh = outer
+	charge_ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	charge_ball.position = Vector3(0, 0.03, -0.05)
+	charge_ball.visible = false
+	hands.add_child(charge_ball)
+	var core := MeshInstance3D.new()
+	var inner := SphereMesh.new()
+	inner.radius = 0.05
+	inner.height = 0.1
+	inner.material = _glow_material(Color(1.0, 0.9, 0.5))
+	core.mesh = inner
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	charge_ball.add_child(core)
+
+	charge_light = OmniLight3D.new()
+	charge_light.light_color = Color(1.0, 0.55, 0.2)
+	charge_light.omni_range = 6.0
+	charge_light.light_energy = 0.0
+	charge_light.position = charge_ball.position
+	hands.add_child(charge_light)
+
+
+func _start_cast(kind: String = "fire") -> bool:
+	# Commence le sort : l'arme se range et les mains apparaissent
+	if cast_time >= 0.0 or reload_left > 0.0:
+		return false
+	if kind == "heart" and not _is_safe():
+		if hud:
+			hud.call("show_message", "Soin impossible : danger tout près. Trouve un lieu sûr.")
+		return false
+	cast_kind = kind
+	cast_grow = HEART_TIME if kind == "heart" else CAST_GROW
+	# Couleurs de la boule : feu orange ou eau bleue
+	var outer_color := Color(1.0, 0.4, 0.05, 0.7)
+	var core_color := Color(1.0, 0.9, 0.5)
+	if kind == "water":
+		outer_color = Color(0.15, 0.5, 1.0, 0.6)
+		core_color = Color(0.7, 0.95, 1.0)
+	elif kind == "heart":
+		outer_color = Color(1.0, 0.15, 0.35, 0.6)
+		core_color = Color(1.0, 0.75, 0.8)
+	var outer := (charge_ball.mesh as SphereMesh).material as StandardMaterial3D
+	outer.albedo_color = outer_color
+	outer.emission = Color(outer_color.r, outer_color.g, outer_color.b)
+	var core := ((charge_ball.get_child(0) as MeshInstance3D).mesh as SphereMesh).material as StandardMaterial3D
+	core.albedo_color = core_color
+	core.emission = core_color
+	charge_light.light_color = Color(outer_color.r, outer_color.g, outer_color.b)
+	cast_time = 0.0
+	cast_fired = false
+	hands.visible = true
+	return true
+
+
+func _update_cast(delta: float) -> void:
+	if cast_time < 0.0:
+		cast_lower = move_toward(cast_lower, 0.0, delta * 5.0)
+		return
+	cast_time += delta
+	var t := cast_time
+
+	# Le soin du cœur s'arrête net si le danger revient
+	if cast_kind == "heart" and not cast_fired:
+		if not _is_safe():
+			_cancel_cast("Soin interrompu : danger !")
+			return
+		var left := maxf(0.0, CAST_RISE + cast_grow - t)
+		if hud:
+			hud.call("set_channel", "Soin du cœur : %d s" % int(ceilf(left)))
+	var rise := clampf(t / CAST_RISE, 0.0, 1.0)
+	var grow := clampf((t - CAST_RISE) / cast_grow, 0.0, 1.0)
+	var push := clampf((t - CAST_RISE - cast_grow) / CAST_PUSH, 0.0, 1.0)
+	var leave := clampf((t - CAST_RISE - cast_grow - CAST_PUSH) / CAST_LEAVE, 0.0, 1.0)
+	cast_lower = rise * (1.0 - leave)
+
+	# Les mains montent, s'écartent quand la boule grossit, puis poussent vers l'avant
+	# Le feu est poussé vers l'avant ; l'eau est ramenée vers soi
+	var push_dir := 1.0 if cast_kind == "fire" else -1.1
+	hands.position = Vector3(0, -0.2 - 0.35 * (1.0 - rise) - 0.4 * leave, -0.42 - 0.14 * push_dir * push * (1.0 - leave))
+	var gap := 0.085 + 0.06 * grow + 0.04 * push
+	hand_left.position.x = -gap
+	hand_right.position.x = gap
+
+	if not cast_fired:
+		# La boule grossit petit à petit, en tremblant un peu
+		charge_ball.visible = grow > 0.0
+		var size := lerpf(0.06, 1.0, grow) * (1.0 + sin(t * 45.0) * 0.05)
+		if cast_kind == "heart":
+			# La boule bat comme un cœur
+			size = lerpf(0.35, 1.0, grow) * (1.0 + 0.14 * pow(absf(sin(t * 3.6)), 6.0))
+		charge_ball.scale = Vector3.ONE * size
+		charge_light.light_energy = 3.5 * grow
+		if push >= 0.6:
+			cast_fired = true
+			charge_ball.visible = false
+			charge_light.light_energy = 0.0
+			if cast_kind == "water":
+				_apply_water()
+			elif cast_kind == "heart":
+				_apply_heart()
+			else:
+				_cast_fireball()
+
+	if leave >= 1.0:
+		cast_time = -1.0
+		hands.visible = false
+
+
+func _is_safe() -> bool:
+	# Lieu sûr : aucun coup reçu depuis 5 secondes et aucun ennemi à proximité
+	if since_hit < 5.0:
+		return false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var enemy := e as Node3D
+		if enemy and enemy.global_position.distance_to(global_position) < SAFE_DISTANCE:
+			return false
+	return true
+
+
+func _cancel_cast(reason: String) -> void:
+	cast_time = -1.0
+	cast_fired = false
+	hands.visible = false
+	charge_ball.visible = false
+	charge_light.light_energy = 0.0
+	if hud:
+		hud.call("set_channel", "")
+		hud.call("show_message", reason)
+
+
+func _apply_water() -> void:
+	# L'eau redonne toute l'énergie pour courir
+	stamina = MAX_STAMINA
+	exhausted = false
+	if hud:
+		hud.call("flash_heal")
+	_refresh_hud()
+
+
+func _apply_heart() -> void:
+	# Le cœur remet la santé et la magie au plein
+	health = MAX_HEALTH
+	mana = MAX_MANA
+	if hud:
+		hud.call("set_channel", "")
+		hud.call("flash_heart")
+		hud.call("show_message", "Santé et magie au plein.")
+	_refresh_hud()
+
+
+func _cast_fireball() -> void:
+	# La boule quitte les mains et file vers le centre de l'écran
+	var ball: Node3D = FireballScript.new()
+	var forward := -camera.global_transform.basis.z
+	ball.set("direction", forward)
+	ball.set("caster_rid", get_rid())
+	get_parent().add_child(ball)
+	ball.global_position = camera.global_position + forward * 0.7
+	_refresh_hud()
+
+
+func _glow_material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = 3.0
+	return m
+
+
+func _spawn_tracer(from: Vector3, to: Vector3, color: Color) -> void:
+	var length := from.distance_to(to)
+	if length < 0.5:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.012, 0.012, length)
+	bm.material = _glow_material(color)
+	mi.mesh = bm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_parent().add_child(mi)
+	var dir := (to - from).normalized()
+	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+	mi.look_at_from_position((from + to) * 0.5, to, up)
+	get_tree().create_timer(0.05).timeout.connect(mi.queue_free)
+
+
+func _spawn_impact(pos: Vector3, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.04
+	sm.height = 0.08
+	sm.material = _glow_material(color)
+	mi.mesh = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_parent().add_child(mi)
+	mi.global_position = pos
+	get_tree().create_timer(0.3).timeout.connect(mi.queue_free)
+
+
+# ---------------------------------------------------------------- vie
+
+func take_damage(amount: int, _hit_pos: Vector3 = Vector3.ZERO) -> void:
+	if dead:
+		return
+	health = maxf(0.0, health - float(amount))
+	since_hit = 0.0
+	if hud:
+		hud.call("flash_damage")
+	_refresh_hud()
+	if health <= 0.0:
+		dead = true
+		# Mort : on recommence la partie
+		get_tree().call_deferred("reload_current_scene")
+
+
+func _refresh_hud() -> void:
+	if hud == null or weapons.is_empty():
+		return
+	if has_weapon:
+		var extra := String(SKINS[int(weapons[current]["skin"])]["name"])
+		var mods: Array = weapons[current]["mods"]
+		if not mods.is_empty():
+			extra += "\nPièces : " + ", ".join(PackedStringArray(mods))
+		# État des chargeurs de rechange
+		var full := 0
+		var part := 0
+		var empty := 0
+		var total := 0
+		for n in (weapons[current]["mags"] as Array):
+			total += int(n)
+			if int(n) >= int(weapons[current]["mag"]):
+				full += 1
+			elif int(n) > 0:
+				part += 1
+			else:
+				empty += 1
+		weapons[current]["reserve"] = total
+		extra += "\nChargeurs : %d pleins · %d entamés · %d vides" % [full, part, empty]
+		hud.call("update_status", health, mana, weapons[current], reload_left > 0.0, extra)
+	else:
+		hud.call("update_status", health, mana, {}, false, "")

@@ -1,0 +1,268 @@
+extends CanvasLayer
+# Affichage à l'écran : viseur, vie, munitions, arme, score.
+
+var health_bar: ProgressBar
+var mana_bar: ProgressBar
+var stamina_bar: ProgressBar
+var stamina_label: Label
+var mana_label: Label
+var health_label: Label
+var ammo_label: Label
+var weapon_label: Label
+var score_label: Label
+var hit_marker: Label
+var message_label: Label
+var hint_label: Label
+var channel_label: Label
+var saved_label: Label
+var day_label: Label
+var compass_label: Label
+var camp_label: Label
+var summary_panel: ColorRect
+var summary_label: Label
+var message_time: float = 0.0
+var damage_rect: ColorRect
+var hit_time: float = 0.0
+var damage_alpha: float = 0.0
+
+
+func _ready() -> void:
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# Voile rouge quand on prend un coup
+	damage_rect = ColorRect.new()
+	damage_rect.color = Color(0.8, 0.0, 0.0, 0.0)
+	damage_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(damage_rect)
+	damage_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# Viseur
+	_cross(root, Vector2(14, 2))
+	_cross(root, Vector2(2, 14))
+
+	hit_marker = _label(root, "X", 22)
+	hit_marker.add_theme_color_override("font_color", Color(1, 0.25, 0.2))
+	hit_marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	hit_marker.visible = false
+
+	# Vie (bas gauche)
+	var left := VBoxContainer.new()
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(left)
+	stamina_label = _label(left, "ENDURANCE", 16)
+	stamina_bar = _bar(left, Color(0.95, 0.8, 0.2), 12)
+	mana_label = _label(left, "MANA 100", 16)
+	mana_bar = _bar(left, Color(0.3, 0.5, 1.0), 12)
+	health_label = _label(left, "VIE 100", 20)
+	health_bar = _bar(left, Color(0.3, 0.85, 0.35), 20)
+	left.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
+
+	# Arme et munitions (bas droite)
+	var right := VBoxContainer.new()
+	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	root.add_child(right)
+	weapon_label = _label(right, "Arme", 18)
+	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ammo_label = _label(right, "0 / 0", 34)
+	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+
+	# Score (haut gauche)
+	var top := VBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+	day_label = _label(top, "Jour 1", 22)
+	day_label.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+	_label(top, "Mission : libérer le pays", 20).add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	saved_label = _label(top, "", 18)
+	camp_label = _label(top, "Camp 54 : vide", 18)
+	score_label = _label(top, "Infectés éliminés : 0", 20)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 24)
+
+	# Indication sous le viseur (exemple : « E : prendre l'arme »)
+	hint_label = _label(root, "", 22)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hint_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	hint_label.position.y += 70
+
+	# Décompte du soin du cœur
+	channel_label = _label(root, "", 26)
+	channel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	channel_label.add_theme_color_override("font_color", Color(1, 0.5, 0.6))
+	channel_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	channel_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	channel_label.position.y += 110
+
+	# Message au centre, en haut
+	message_label = _label(root, "", 24)
+	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message_label.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	message_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 200)
+
+	# Résumé de la journée, affiché sous la lune
+	summary_panel = ColorRect.new()
+	summary_panel.color = Color(0, 0, 0.05, 0.55)
+	summary_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	summary_panel.visible = false
+	root.add_child(summary_panel)
+	summary_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	summary_label = _label(summary_panel, "", 26)
+	summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	summary_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 60)
+
+	# Boussole, en haut au centre
+	compass_label = _label(root, "", 18)
+	compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	compass_label.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+	compass_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
+
+	# Aide (haut droite)
+	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 2 3 4 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nL livre du camp de survie (la nuit) · M carte · Échap souris", 14)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+
+
+func _cross(parent: Control, size: Vector2) -> void:
+	var r := ColorRect.new()
+	r.color = Color(1, 1, 1, 0.9)
+	r.custom_minimum_size = size
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(r)
+	r.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
+func _bar(parent: Control, color: Color, height: float) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(260, height)
+	bar.max_value = 100.0
+	bar.value = 100.0
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.55)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = color
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fill)
+	parent.add_child(bar)
+	return bar
+
+
+func _label(parent: Control, text: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 6)
+	parent.add_child(l)
+	return l
+
+
+func _process(delta: float) -> void:
+	if hit_time > 0.0:
+		hit_time -= delta
+		hit_marker.visible = hit_time > 0.0
+	if message_time > 0.0:
+		message_time -= delta
+		if message_time <= 0.0:
+			message_label.text = ""
+	if damage_alpha > 0.0:
+		damage_alpha = maxf(0.0, damage_alpha - delta)
+		damage_rect.color.a = damage_alpha
+
+
+func update_status(health: float, mana: float, weapon: Dictionary, reloading: bool, skin: String) -> void:
+	health_bar.value = health
+	health_label.text = "VIE %d" % int(ceilf(health))
+	mana_bar.value = mana
+	mana_label.text = "MANA %d" % int(mana)
+	if weapon.is_empty():
+		weapon_label.text = "Aucune arme"
+		ammo_label.text = "—"
+		return
+	weapon_label.text = "%s  [%s]  ·  %s" % [weapon["name"], weapon["era"], skin]
+	if reloading:
+		ammo_label.text = "Rechargement..."
+	else:
+		ammo_label.text = "%d / %d" % [int(weapon["ammo"]), int(weapon["reserve"])]
+
+
+func set_score(value: int) -> void:
+	score_label.text = "Infectés éliminés : %d" % value
+
+
+func set_day(text: String) -> void:
+	day_label.text = text
+
+
+func set_camp(text: String) -> void:
+	camp_label.text = text
+
+
+func show_summary(text: String) -> void:
+	summary_label.text = text
+	message_label.text = ""
+	message_time = 0.0
+	summary_panel.visible = true
+
+
+func hide_summary() -> void:
+	summary_panel.visible = false
+
+
+func set_saved(text: String) -> void:
+	saved_label.text = text
+
+
+func set_compass(text: String) -> void:
+	compass_label.text = text
+
+
+func set_stamina(value: float, exhausted: bool) -> void:
+	stamina_bar.value = value
+	stamina_label.text = "À BOUT DE SOUFFLE" if exhausted else "ENDURANCE"
+
+
+func set_hint(text: String) -> void:
+	hint_label.text = text
+
+
+func show_message(text: String) -> void:
+	message_label.text = text
+	message_time = 5.0
+
+
+func show_hit() -> void:
+	hit_time = 0.12
+	hit_marker.visible = true
+
+
+func set_channel(text: String) -> void:
+	channel_label.text = text
+
+
+func flash_heart() -> void:
+	damage_rect.color = Color(1.0, 0.3, 0.5, 0.3)
+	damage_alpha = 0.3
+
+
+func flash_heal() -> void:
+	damage_rect.color = Color(0.2, 0.55, 1.0, 0.25)
+	damage_alpha = 0.25
+
+
+func flash_damage() -> void:
+	damage_rect.color = Color(0.8, 0.0, 0.0, 0.35)
+	damage_alpha = 0.35
+	damage_rect.color.a = damage_alpha

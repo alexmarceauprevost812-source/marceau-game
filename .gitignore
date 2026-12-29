@@ -1,0 +1,5 @@
+# Cache et fichiers générés par Godot
+.godot/
+*.translation
+export_presets.cfg
+tests/*.png
