@@ -1780,7 +1780,7 @@ func save_game(next_day: int) -> void:
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
-		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"),
+		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -1874,6 +1874,8 @@ func _restore_after_start() -> void:
 		for n in (saved_stock[piece] as Array):
 			levels.append(int(n))
 		stock[String(piece)] = levels
+	for kind in (loaded.get("acc_stock", {}) as Dictionary):
+		(player.get("acc_stock") as Dictionary)[String(kind)] = int(loaded["acc_stock"][kind])
 	if loaded.has("mag_stock"):
 		player.set("mag_stock", loaded["mag_stock"])
 	var states: Array = loaded.get("weapons", [])

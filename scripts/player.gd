@@ -70,6 +70,7 @@ const MAG_TYPES := ["court", "normal", "tambour"]
 var piece_data: Dictionary = {}                      # contenu de ameliorations_pieces.json
 var piece_stock: Dictionary = {"ressort": [1], "culasse": [1], "canon": [1], "detente": [1], "crosse": [1]}
 var mag_stock: Array = ["normal"]                    # types de chargeurs trouvés
+var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
 var since_shot: float = 9.0                          # secondes depuis le dernier tir
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
 var frozen: bool = false   # vrai pendant le repos au camp de survie
@@ -786,6 +787,9 @@ func apply_mod(kind: String) -> String:
 		_refresh_hud()
 		return ""
 	var model := w["model"] as Node3D
+	var part := Node3D.new()   # à part, pour pouvoir le démonter
+	model.add_child(part)
+	w["piece_" + kind] = part
 	var mk := WeaponModels.new()
 	mk.mats = {1: [], 2: []}
 	var dark := Color(0.06, 0.06, 0.07)
@@ -794,18 +798,18 @@ func apply_mod(kind: String) -> String:
 			# Viseur point rouge : tirs deux fois plus précis
 			w["spread"] = float(w["spread"]) * 0.5
 			var t: Vector3 = w["top"]
-			mk.box(model, t + Vector3(0, 0.006, 0), Vector3(0.026, 0.012, 0.05), dark, "poly")
-			mk.box(model, t + Vector3(-0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
-			mk.box(model, t + Vector3(0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
-			mk.box(model, t + Vector3(0, 0.049, 0), Vector3(0.031, 0.003, 0.04), dark, "poly")
-			mk.box(model, t + Vector3(0, 0.03, -0.01), Vector3(0.003, 0.003, 0.0005), Color(1, 0.1, 0.1), "poly", 0, Vector3.ZERO, 6.0)
+			mk.box(part, t + Vector3(0, 0.006, 0), Vector3(0.026, 0.012, 0.05), dark, "poly")
+			mk.box(part, t + Vector3(-0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
+			mk.box(part, t + Vector3(0.014, 0.03, 0), Vector3(0.003, 0.036, 0.04), dark, "poly")
+			mk.box(part, t + Vector3(0, 0.049, 0), Vector3(0.031, 0.003, 0.04), dark, "poly")
+			mk.box(part, t + Vector3(0, 0.03, -0.01), Vector3(0.003, 0.003, 0.0005), Color(1, 0.1, 0.1), "poly", 0, Vector3.ZERO, 6.0)
 		"poignee":
 			# Poignée avant : moins de recul
 			w["recoil"] = float(w["recoil"]) * 0.6
 			w["kick"] = float(w["kick"]) * 0.7
 			var u: Vector3 = w["under"]
-			mk.box(model, u + Vector3(0, -0.006, 0), Vector3(0.028, 0.012, 0.04), dark, "poly")
-			mk.box(model, u + Vector3(0, -0.055, 0.006), Vector3(0.024, 0.09, 0.028), dark, "poly", 0, Vector3(0.12, 0, 0))
+			mk.box(part, u + Vector3(0, -0.006, 0), Vector3(0.028, 0.012, 0.04), dark, "poly")
+			mk.box(part, u + Vector3(0, -0.055, 0.006), Vector3(0.024, 0.09, 0.028), dark, "poly", 0, Vector3(0.12, 0, 0))
 		"chargeur":
 			# Chargeur long : moitié plus de munitions
 			w["mag"] = int(round(float(w["mag"]) * 1.5))
@@ -817,13 +821,58 @@ func apply_mod(kind: String) -> String:
 			# Silencieux : tir étouffé, sans flamme
 			w["silenced"] = true
 			var mz: Vector3 = w["muzzle"]
-			mk.tube(model, mz + Vector3(0, 0, -0.085), 0.017, 0.17, dark, "steel")
+			mk.tube(part, mz + Vector3(0, 0, -0.085), 0.017, 0.17, dark, "steel")
 			w["muzzle"] = mz + Vector3(0, 0, -0.17)
 	mods.append(names[kind])
 	(w["mod_kinds"] as Array).append(kind)
 	_play("mag")
 	_refresh_hud()
 	return ""
+
+
+func mount_accessory(kind: String) -> bool:
+	# Monte sur l'arme en main un accessoire gardé en réserve
+	if int(acc_stock.get(kind, 0)) <= 0 or apply_mod(kind) != "":
+		return false
+	acc_stock[kind] = int(acc_stock[kind]) - 1
+	return true
+
+
+func remove_accessory(kind: String) -> bool:
+	# Démonte un accessoire de l'arme en main : il va en réserve et peut servir à une autre arme
+	var w: Dictionary = weapons[current]
+	if not acc_stock.has(kind) or not (w["mod_kinds"] as Array).has(kind):
+		return false
+	var tag := "piece_" + kind
+	var had_model := w.has(tag)
+	if had_model:
+		(w[tag] as Node3D).queue_free()
+		w.erase(tag)
+	match kind:
+		"viseur":
+			w["spread"] = float(w["spread"]) / 0.5
+		"poignee":
+			w["recoil"] = float(w["recoil"]) / 0.6
+			w["kick"] = float(w["kick"]) / 0.7
+		"silencieux":
+			w["silenced"] = false
+			if had_model:
+				w["muzzle"] = (w["muzzle"] as Vector3) + Vector3(0, 0, 0.19 if w.has("glb") else 0.17)
+			if w.has("glb"):
+				var flash := (w["glb"] as Node3D).get_node_or_null("flash_tir") as Node3D
+				if flash != null:
+					flash.visible = true
+				if had_model and w.has("piece_canon"):
+					# Le canon lourd était derrière le silencieux : le tir sort maintenant de lui
+					w["muzzle"] = (w["muzzle"] as Vector3) + Vector3(0, 0, -0.17)
+					if flash != null:
+						flash.position.z -= 0.17
+	(w["mods"] as Array).erase({"viseur": "Viseur", "poignee": "Poignée", "silencieux": "Silencieux"}[kind])
+	(w["mod_kinds"] as Array).erase(kind)
+	acc_stock[kind] = int(acc_stock[kind]) + 1
+	_play("mag")
+	_refresh_hud()
+	return true
 
 
 # ---------------------------------------------------------------- entrées

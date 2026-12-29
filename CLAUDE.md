@@ -84,6 +84,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - Chiffres dans `assets/armes/ameliorations_pieces.json` (fait par l'autre Claude, à ajuster en jouant). Pièces : ressort, culasse, canon, détente, crosse ; niveaux 1 gris, 2 bleu, 3 rouge, 4 or. Il faut trouver une pièce avant de la monter ; une pièce trouvée sert à toutes les armes.
 - Où les trouver : bleu sur les soldats ordinaires (15 %), rouge sur les soldats d'élite (40 %), or dans un coffre sur quatre.
 - Chargeurs : court (20), normal (30), tambour (50, donné par la pièce « chargeur »). Les autres armes gardent les mêmes proportions selon leur chargeur d'origine.
+- **Démonter les armes** (demandé par Alex) : R à l'établi met l'arme en morceaux ou la remonte (`take_apart`, places dans `APART`). Un morceau changé se détache puis se remet. Viseur, poignée et silencieux s'enlèvent (A), vont en réserve (`acc_stock` dans `player.gd`, sauvegardé) et se montent sur une autre arme (D). Les améliorations d'élite restent fixées. Test : `tests/demonte.gd`.
 - Il n'y a pas encore de visée dans le jeu : « vitesse de visée » et « marche en visant » changent la vitesse de marche.
 - Lancer plusieurs tests en même temps : donner à chacun son propre dossier `APPDATA`, sinon ils partagent `sauvegarde_test.json`.
 

@@ -1,7 +1,8 @@
 extends Control
 # L'établi : on y monte l'arme pièce par pièce. Chaque pièce existe en 4 niveaux
 # (gris, bleu, rouge, or), avec ses avantages en vert et ses désavantages en rouge.
-# Flèches ou W/S : choisir la pièce. Flèches ou A/D : changer de niveau. T ou Échap : fermer.
+# Flèches ou W/S : choisir la pièce. Flèches ou A/D : changer de niveau, monter ou enlever un
+# accessoire. R : démonter toute l'arme en morceaux, ou la remonter. T ou Échap : fermer.
 
 const STAT_NAMES := {
 	"degats_pct": "dégâts", "portee_pct": "portée", "recul_vers_le_haut_pct": "recul vers le haut",
@@ -16,7 +17,19 @@ const RED := "#ff5a4d"
 
 var player: Node3D
 var stay_frozen: bool = false  # vrai le soir : le joueur reste au camp de survie après l'établi
-const ALL_ROWS := ["ressort", "culasse", "canon", "detente", "crosse", "chargeur"]
+const ACCESSORIES := {
+	"viseur": ["Viseur", "2 fois plus précis", "viseur_point_rouge", "attache_viseur", Vector3(0, 0.07, 0)],
+	"poignee": ["Poignée", "−40 % de recul", "poignee_verticale", "attache_poignee", Vector3(0, -0.07, 0)],
+	"silencieux": ["Silencieux", "tir étouffé, sans flamme", "silencieux", "attache_silencieux", Vector3(0, 0, -0.16)],
+}
+# Où va chaque morceau quand l'arme est démontée (le canon pointe vers -Z)
+const APART := {
+	"canon": Vector3(0, 0.0, -0.13), "manchon": Vector3(0, 0.07, -0.05), "mire_avant": Vector3(0, 0.1, -0.09), "mire_arriere": Vector3(0, 0.08, 0.02),
+	"corps": Vector3.ZERO, "crosse": Vector3(0, -0.02, 0.12), "collier": Vector3(0, 0.03, 0.08), "culasse": Vector3(0, 0.1, 0.05), "ressort": Vector3(0, 0.1, 0.14),
+	"detente": Vector3(0, -0.09, 0.03), "boitier_detente": Vector3(0, -0.045, 0.02), "pontet": Vector3(0, -0.12, 0.03), "logement": Vector3(0, -0.04, 0), "chargeur": Vector3(0, -0.1, -0.02),
+	"glissiere": Vector3(0, 0.08, 0), "barillet": Vector3(0, -0.02, -0.02), "chien": Vector3(0, 0.05, 0.06), "carcasse": Vector3.ZERO,
+}
+const ALL_ROWS := ["ressort", "culasse", "canon", "detente", "crosse", "chargeur", "viseur", "poignee", "silencieux"]
 var rows: Array = ALL_ROWS     # une arme de poing a moins de pièces à changer
 var selected: int = 0
 var cooldown: float = 0.0
@@ -24,6 +37,9 @@ var text: RichTextLabel
 var display: Node3D            # l'arme posée devant soi, qui se monte pièce par pièce
 var display_anim: AnimationPlayer
 var display_mag_mesh: Mesh
+var apart: bool = false        # vrai quand l'arme est démontée en morceaux
+var homes: Dictionary = {}     # morceau -> sa place quand l'arme est montée
+var moves: Tween
 var spin: float = 0.0
 var hidden_hud: Array = []    # textes du jeu cachés pendant qu'on est à l'établi
 
@@ -47,8 +63,8 @@ func _ready() -> void:
 	text.offset_left = 22
 	text.offset_top = 14
 	text.offset_right = -14
-	text.add_theme_font_size_override("normal_font_size", 17)
-	text.add_theme_font_size_override("bold_font_size", 18)
+	text.add_theme_font_size_override("normal_font_size", 16)
+	text.add_theme_font_size_override("bold_font_size", 17)
 	add_child(text)
 
 
@@ -61,6 +77,8 @@ func open() -> void:
 		return
 	visible = true
 	selected = 0
+	apart = false
+	homes.clear()
 	hidden_hud.clear()
 	for c in get_parent().get_children():
 		if c != self and c is Control and (c as Control).visible:
@@ -76,7 +94,7 @@ func open() -> void:
 		if scene != null:
 			display = scene.instantiate() as Node3D
 			(player.get("camera") as Node3D).add_child(display)
-			display.position = Vector3(-0.21, 0.02, -0.38) if w.has("handgun") else Vector3(-0.36, -0.02, -0.72)
+			display.position = Vector3(-0.21, 0.02, -0.38) if w.has("handgun") else Vector3(-0.45, 0.0, -0.86)
 			display.rotation = Vector3(0.3, PI * 0.5, 0)
 			for m in display.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -86,6 +104,7 @@ func open() -> void:
 			if display_anim != null and display_anim.has_animation("assemblage"):
 				display_anim.play("assemblage")
 			_paint_display()
+			_dress_display()
 	_refresh()
 
 
@@ -98,6 +117,9 @@ func close() -> void:
 		if is_instance_valid(c):
 			(c as Control).visible = true
 	hidden_hud.clear()
+	if moves != null:
+		moves.kill()
+	homes.clear()
 	if display != null:
 		display.queue_free()
 		display = null
@@ -121,6 +143,115 @@ func _paint_display() -> void:
 		mag.mesh = mesh if mesh != null else display_mag_mesh
 
 
+func _dress_display() -> void:
+	# Pose sur l'arme de l'établi les accessoires montés, et retire ceux qu'on a enlevés
+	if display == null:
+		return
+	var gun := display.get_child(0) as Node3D
+	var kinds: Array = _weapon()["mod_kinds"]
+	for kind in ACCESSORIES:
+		var info: Array = ACCESSORIES[kind]
+		var where := gun.get_node_or_null(String(info[3])) as Node3D
+		if where == null:
+			continue
+		var shown := where.get_node_or_null("accessoire") as Node3D
+		if kinds.has(kind) and shown == null:
+			var node: Node3D = player.call("_take_piece", "accessoires_armes", info[2])
+			if node == null:
+				continue
+			node.name = "accessoire"
+			where.add_child(node)
+			# Il arrive de l'extérieur et se pose
+			node.position = (info[4] as Vector3) * 1.6
+			node.create_tween().tween_property(node, "position", (info[4] as Vector3) if apart else Vector3.ZERO, 0.35).set_trans(Tween.TRANS_SINE)
+		elif not kinds.has(kind) and shown != null:
+			shown.name = "enleve"
+			var off := shown.create_tween()
+			off.tween_property(shown, "position", (info[4] as Vector3) * 2.2, 0.3).set_trans(Tween.TRANS_SINE)
+			off.tween_callback(shown.queue_free)
+
+
+func _learn_homes() -> void:
+	# Retient la place de chaque morceau quand l'arme est entièrement montée
+	if not homes.is_empty() or display == null or display_anim == null:
+		return
+	if display_anim.has_animation("assemblage"):
+		display_anim.play("assemblage")
+		display_anim.seek(display_anim.get_animation("assemblage").length, true)
+		display_anim.stop(true)
+	for c in display.get_child(0).get_children():
+		if c is MeshInstance3D and (c as Node3D).visible:
+			homes[c] = (c as Node3D).position
+
+
+func _apart_offset(piece: Node3D) -> Vector3:
+	var out: Vector3
+	if APART.has(String(piece.name)):
+		out = APART[String(piece.name)]
+	else:
+		# Morceau sans place prévue : il s'écarte du milieu de l'arme
+		var middle := Vector3.ZERO
+		for p in homes:
+			middle += homes[p]
+		out = ((homes[piece] as Vector3) - middle / float(homes.size())) * 0.8
+	if display != null and _weapon().has("handgun"):
+		out *= 0.6
+	return out
+
+
+func take_apart() -> void:
+	# R : toute l'arme se démonte en morceaux, ou se remonte
+	_learn_homes()
+	if homes.is_empty():
+		return
+	apart = not apart
+	_slide_all(0.7)
+	player.call("_play", "mag")
+	_refresh()
+
+
+func _slide_all(time: float) -> void:
+	if moves != null:
+		moves.kill()
+	moves = create_tween().set_parallel(true)
+	if not _weapon().has("handgun"):
+		# Une arme longue en morceaux prend plus de place : on la recule un peu
+		moves.tween_property(display, "position", Vector3(-0.56, 0.0, -1.1) if apart else Vector3(-0.45, 0.0, -0.86), time)
+	for p in homes:
+		var goal: Vector3 = homes[p]
+		if apart:
+			# Le morceau choisi s'écarte un peu plus que les autres
+			goal += _apart_offset(p) * (1.45 if String((p as Node).name) == rows[selected] else 1.0)
+		moves.tween_property(p, "position", goal, time).set_trans(Tween.TRANS_CUBIC)
+	var gun := display.get_child(0) as Node3D
+	for kind in ACCESSORIES:
+		var node := gun.get_node_or_null("%s/accessoire" % ACCESSORIES[kind][3]) as Node3D
+		if node != null:
+			moves.tween_property(node, "position", (ACCESSORIES[kind][4] as Vector3) if apart else Vector3.ZERO, time)
+
+
+func _swap_piece(row: String) -> void:
+	# Le morceau sort de l'arme, change, puis se remet en place
+	_learn_homes()
+	var piece: Node3D = null
+	for p in homes:
+		if String((p as Node).name) == row:
+			piece = p
+	if piece == null:
+		_paint_display()
+		return
+	var home: Vector3 = homes[piece]
+	var out := home + _apart_offset(piece) * 1.45
+	if moves != null:
+		moves.kill()
+		for p in homes:
+			(p as Node3D).position = (homes[p] as Vector3) + (_apart_offset(p) if apart else Vector3.ZERO)
+	moves = create_tween()
+	moves.tween_property(piece, "position", out + _apart_offset(piece) * 0.5, 0.22).set_trans(Tween.TRANS_SINE)
+	moves.tween_callback(_paint_display)
+	moves.tween_property(piece, "position", out if apart else home, 0.28).set_trans(Tween.TRANS_SINE)
+
+
 func _process(delta: float) -> void:
 	cooldown = maxf(0.0, cooldown - delta)
 	if visible and display != null:
@@ -140,6 +271,8 @@ func _input(event: InputEvent) -> void:
 		change(-1)
 	elif event.is_action_pressed("ui_right") or event.is_action_pressed("move_right"):
 		change(1)
+	elif event.is_action_pressed("reload"):
+		take_apart()
 	elif event.is_action_pressed("workbench") or event.is_action_pressed("ui_cancel"):
 		close()
 	else:
@@ -149,6 +282,8 @@ func _input(event: InputEvent) -> void:
 
 func move(step: int) -> void:
 	selected = posmod(selected + step, rows.size())
+	if apart:
+		_slide_all(0.25)
 	_refresh()
 
 
@@ -157,6 +292,13 @@ func change(step: int) -> void:
 	var w := _weapon()
 	var index := int(player.get("current"))
 	var row: String = rows[selected]
+	if ACCESSORIES.has(row):
+		# A : enlever, D : monter
+		var done: bool = player.call("remove_accessory", row) if step < 0 else player.call("mount_accessory", row)
+		if done:
+			_dress_display()
+			_refresh()
+		return
 	if row == "chargeur":
 		var owned: Array = []
 		for t in (player.get("MAG_TYPES") as Array):
@@ -172,11 +314,7 @@ func change(step: int) -> void:
 		if at2 < 0 or at2 >= levels.size():
 			return
 		player.call("set_piece_level", index, row, int(levels[at2]))
-	_paint_display()
-	if display_anim != null and display_anim.has_animation("assemblage"):
-		# On rejoue la fin du montage : la pièce se remet en place
-		display_anim.play("assemblage")
-		display_anim.seek(display_anim.get_animation("assemblage").length * 0.6, true)
+	_swap_piece(row)
 	_refresh()
 
 
@@ -196,10 +334,20 @@ func _refresh() -> void:
 	var w := _weapon()
 	var info: Dictionary = player.call("pieces_info")
 	var out := "[b]ÉTABLI  ·  %s[/b]\n" % String(w["name"])
-	out += "[color=#9aa4ad]W/S : choisir la pièce   ·   A/D : changer   ·   T : fermer[/color]\n\n"
+	out += "[color=#9aa4ad]W/S : choisir   ·   A/D : changer   ·   R : %s   ·   T : fermer[/color]\n\n" % ("remonter l'arme" if apart else "démonter en morceaux")
 	for i in range(rows.size()):
 		var row: String = rows[i]
 		var mark := "[color=#ffd24a]►[/color] " if i == selected else "    "
+		if ACCESSORIES.has(row):
+			var on := (w["mod_kinds"] as Array).has(row)
+			var stock := int((player.get("acc_stock") as Dictionary)[row])
+			var where := "[color=#565b61]à trouver sur la carte[/color]"
+			if on:
+				where = "[color=%s]monté : %s[/color]%s" % [GREEN, ACCESSORIES[row][1], "   [color=#9aa4ad]A : enlever[/color]" if i == selected else ""]
+			elif stock > 0:
+				where = "[color=#c8ccd0]en réserve[/color]%s" % ("   [color=#9aa4ad]D : monter[/color]" if i == selected else "")
+			out += "%s[b]%s[/b]   %s\n" % [mark, ACCESSORIES[row][0], where]
+			continue
 		if row == "chargeur":
 			var type := String(w["mag_type"])
 			var owned: Array = player.get("mag_stock")
