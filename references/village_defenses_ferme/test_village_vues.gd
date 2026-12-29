@@ -66,12 +66,21 @@ func _run() -> void:
 	for c in truck.get_child(0).get_children():
 		if (c.name as String).begins_with("chargement"):
 			(c as Node3D).visible = c.name == "chargement_billots"
+	# six tours de tireur autour, le balcon tourné vers dehors
+	if OS.get_environment("TOURS") != "":
+		for k in range(6):
+			var ang := TAU * k / 6.0
+			_pose("tour_sniper", Vector3(sin(ang), 0, cos(ang)) * 34.0 + Vector3(0, 0, 2), ang)
 	var cam := Camera3D.new()
 	cam.fov = 60.0
 	cam.far = 3000.0
 	main.add_child(cam)
 	cam.current = true
 	var views := [
+		["10_tours_autour", Vector3(30, 34, 62), Vector3(0, 1, 2)],
+		["11_tour_de_pres", Vector3(7.5, 3.2, 47.5), Vector3(0.3, 4.6, 36)],
+		["12_tour_dessous", Vector3(-6.5, 1.7, 41), Vector3(0, 5.2, 36)],
+		["13_dans_la_cabane", Vector3(-0.6, 6.35, 35.4), Vector3(-0.2, 5.6, 60)],
 		["1_ensemble", Vector3(14, 16, 42), Vector3(0, 1, 2)],
 		["2_palissade", Vector3(9, 2.2, 31), Vector3(1, 1.8, 20)],
 		["3_tour", Vector3(-1, 3.0, 29), Vector3(-7, 4.0, 20)],
@@ -82,6 +91,8 @@ func _run() -> void:
 		["8_poules", Vector3(11.6, 1.2, -7.2), Vector3(9.1, 0.5, -11.6)],
 		["9_camion", Vector3(-4.5, 2.2, 13.5), Vector3(-11, 1.2, 8)],
 	]
+	if OS.get_environment("TOURS") != "":
+		views = views.slice(0, 4)
 	for v in views:
 		cam.look_at_from_position(OU + v[1], OU + v[2], Vector3.UP)
 		RenderingServer.render_loop_enabled = true

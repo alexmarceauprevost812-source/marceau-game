@@ -13,6 +13,21 @@ Pour les idées d'Alex du 29 décembre : rebâtir les villages, les défendre, e
 
 Les noeuds sont étalés dans le fichier pour les voir : remettre `position` à zéro quand on en sort un.
 
+## `tour_sniper.glb` (1 300 triangles) : les tours des tireurs d'élite, autour du village
+Demande d'Alex : « des tours pour les snipers autour, pour défendre le village ». Une cabane de planches sur quatre pattes de rondins croisillonnées, avec un balcon et une échelle.
+- Plancher à 4,6 m, 7,55 m de haut en tout. Origine au sol, au centre des pattes. **Le balcon regarde vers +z** : c'est le côté à tourner vers dehors.
+- Noeuds : `pattes`, `cabane`, `echelle`. La cabane a de vraies fentes de tir sur ses quatre côtés et une porte sur le balcon : on voit et on tire au travers.
+- `tour_sniper.json` : collisions, et les repères `tireur_dans_la_cabane`, `tireur_au_balcon`, `pied_de_l_echelle`, `haut_de_l_echelle`, `lumiere_cabane`.
+- **Autour d'un village** (six tours, rayon proposé 60 m, à ajuster à la grosseur du village) :
+```gdscript
+for k in range(6):
+	var angle := TAU * k / 6.0
+	tour.position = centre + Vector3(sin(angle), 0, cos(angle)) * rayon
+	tour.rotation.y = angle      # le balcon regarde vers dehors
+```
+- C'est le code de mon essai (`test_village_vues.gd`, avec `TOURS=1`). Photos : `apercu_tours_sniper.jpg`.
+- La `tour_de_guet` de `defenses_village.glb` reste là : c'est la version ouverte, sans cabane.
+
 ## `ferme.glb` (1 900 triangles)
 | Noeud | Quoi |
 |---|---|

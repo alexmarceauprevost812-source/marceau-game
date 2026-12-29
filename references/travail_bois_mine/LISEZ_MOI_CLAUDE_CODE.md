@@ -4,7 +4,7 @@ Les objets pour bûcher, piocher et bâtir. Les règles d'Alex sont dans `refere
 
 | Fichier | Noeuds |
 |---|---|
-| `outils_travail.glb` | `hache`, `pioche`, `canne_peinture`. Origine = la main droite ; le manche suit l'os `arme` du héros. |
+| `outils_travail.glb` | `hache`, `pioche`, `canne_peinture`, `marteau` (pour les villageois). Origine = la main droite ; le manche suit l'os `arme` du héros. |
 | `sapins_abattage.glb` | les 4 sapins du décor, coupés de deux façons. Voir plus bas. |
 | `bois_coupe.glb` | `billot_8_pieds`, `pile_billots`, `planche_2x4` (vraie taille : 38 × 89 mm, 2,44 m), `pile_2x4` (16 planches), `marque_peinture` |
 | `roche_minerai.glb` | `grosse_roche` (avec ses veines de fer), `roche_videe` (ce qui reste), `minerai_fer_1` à `_3` |

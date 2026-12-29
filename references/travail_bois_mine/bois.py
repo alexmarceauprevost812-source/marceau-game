@@ -23,6 +23,8 @@ p.objet('pioche', r, (.5, 0, 0))
 c = B(); c.m('couleurs', 12).rondin((0, 0, -.09), (0, 0, .08), .033, seg=12); c.m('peinture_orange').rondin((0, 0, -.05), (0, 0, .04), .0335, seg=12, bouts=False)
 c.m('couleurs', 5).rondin((0, 0, .08), (0, 0, .10), .028, seg=10, r1=.02); c.m('peinture_orange').rondin((0, 0, .10), (0, 0, .125), .012, seg=8)
 c.objet('canne_peinture', r, (1.0, 0, 0))
+m = B(); m.m('couleurs', 7).rondin((0, 0, -.05), (0, 0, .27), .014, seg=7); m.m('metal', 1).boite((-.05, -.016, .25), (.035, .016, .29))
+m.objet('marteau', r, (1.5, 0, 0))
 exporte('/home/claude/travail/outils_travail.glb')
 
 # ================= bois coupé
