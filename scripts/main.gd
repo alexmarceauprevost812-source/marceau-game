@@ -33,6 +33,8 @@ var saved: int = 0
 var started: bool = false      # la partie commence quand on prend la première arme
 var pickups: Array[Dictionary] = []
 var siren: AudioStreamPlayer
+var siren_fade: Tween
+const MORNING_SIREN := 12.0    # durée de la sirène du matin, avant qu'elle s'éteigne doucement
 var rng := RandomNumberGenerator.new()
 
 # --- Campagne : les journées, le Camp 54, la sauvegarde
@@ -608,9 +610,23 @@ func _place_pickups() -> void:
 func _start_siren() -> void:
 	siren = AudioStreamPlayer.new()
 	siren.stream = Sfx.siren(9.0, 4.0)
-	siren.volume_db = -8.0
 	add_child(siren)
+	_sound_siren()
+
+
+func _sound_siren() -> void:
+	# La sirène d'alerte sonne à chaque début de journée
+	if siren_fade != null:
+		siren_fade.kill()
+	siren.volume_db = -8.0
 	siren.play()
+
+
+func _stop_siren(after: float) -> void:
+	siren_fade = create_tween()
+	siren_fade.tween_interval(maxf(after, 0.01))
+	siren_fade.tween_property(siren, "volume_db", -50.0, 5.0)
+	siren_fade.tween_callback(siren.stop)
 
 
 func _physics_process(delta: float) -> void:
@@ -829,10 +845,8 @@ func _on_weapon_taken(_index: int) -> void:
 		return
 	# Première arme en main : la sirène s'éteint et la mission commence
 	started = true
-	if siren:
-		var tw := create_tween()
-		tw.tween_property(siren, "volume_db", -50.0, 5.0)
-		tw.tween_callback(siren.stop)
+	# (partie reprise : c'est le matin, on laisse la sirène monter d'abord)
+	_stop_siren(0.0 if loaded.is_empty() else MORNING_SIREN)
 	hud.call("show_message", "Reprends le pays, village par village : élimine les ennemis et sauve les survivants. M : la carte.")
 	_fill_enemies()
 	_restore_after_start()
@@ -1631,7 +1645,9 @@ func open_book() -> void:
 	resting = false
 	_fill_enemies()
 	_refresh_campaign()
-	hud.call("show_message", "Jour %d. Les infectés sont plus nombreux et plus rapides." % day)
+	_sound_siren()
+	_stop_siren(MORNING_SIREN)
+	hud.call("show_message", "La sirène hurle : jour %d. Les infectés sont plus nombreux et plus rapides." % day)
 
 
 func _day_summary(filled: int) -> String:
