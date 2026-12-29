@@ -141,6 +141,8 @@ Le jeu n'est pas juste la guerre. Une fois un secteur repris et sécurisé, on p
 - 1 arbre = 3 à 4 planches de 2x4, de 8 pieds de long.
 - Les gens du village viennent chercher les arbres abattus et les transportent. Tout le monde du village a du cœur et aide son prochain.
 - **Deux façons d'abattre :** au ras du sol (à 6 pouces), ou à 4 pieds de haut. La souche de 4 pieds reste plantée et sert plus tard de piquet de clôture pour un champ.
+- Les piquets se créent donc en bûchant : à mesure qu'on abat des arbres à 4 pieds, notre champ se dessine, un piquet à la fois. Pas besoin de fabriquer des piquets à part.
+- Correction d'Alex : les cochons servent à la viande pour nourrir le village (et rien d'autre).
 
 ### Piocher
 - Une pioche pour sortir du minerai des grosses roches.

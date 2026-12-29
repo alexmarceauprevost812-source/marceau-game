@@ -65,3 +65,73 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 | `supabase` | `references/` : modèles 3D, animations, images, sons |
 
 Détails de l'histoire et liste de ce qui reste à faire : [`references/HISTOIRE_ET_BUT_DU_JEU.md`](references/HISTOIRE_ET_BUT_DU_JEU.md).
+
+---
+
+# Notes d'Alex pour ne rien oublier (29 décembre 2026)
+
+Tout ce qui suit vient d'Alex, noté au fur et à mesure. La même liste est dans `references/HISTOIRE_ET_BUT_DU_JEU.md`. Rien n'est encore dans le jeu, sauf les modèles marqués « livré ».
+
+## Courir et sprinter
+Deux animations en vue du joueur : la course (déplacement normal) et le sprint (arme baissée). **Livré** : `references/mouvement/`.
+
+## Le chalet caché des montagnes
+Un chalet qu'on trouve dans les montagnes. Il cache des outils spéciaux pour les armes, dans une pièce secrète derrière une bibliothèque. **Livré** : `references/chalet_montagne/`. Ce que fait chaque outil reste à décider (des idées sont dans la note du dossier).
+
+## Le camp de nuit
+À 20 h on monte le camp pour la nuit. Le héros sort un livre de magie, fait une incantation et ouvre un bouclier au-dessus du camp. Quand le soleil se lève, le bouclier se referme et on repart au combat. **Livré** : `references/magie_camp/`.
+
+## Le hameau des maisons-buttes
+Un coin de la carte où les maisons sont bâties dans des buttes de gazon. **Livré** : `references/hameau_buttes/`.
+
+## Le travail : bûcheron, mineur, bâtisseur
+Le jeu n'est pas juste la guerre. Une fois un secteur repris et sécurisé, on peut y travailler sans se faire envahir tout le temps : les zombies y viennent rarement, les soldats ennemis presque jamais.
+
+### Bûcher
+- On achète une hache au magasin du village.
+- On marque les arbres à abattre avec une canne de peinture.
+- 1 arbre = 3 à 4 planches de 2x4, de 8 pieds de long.
+- Les gens du village viennent chercher les arbres abattus et les transportent. Tout le monde du village a du cœur et aide son prochain.
+- **Deux façons d'abattre :** au ras du sol (à 6 pouces), ou à 4 pieds de haut. La souche de 4 pieds reste plantée et sert plus tard de piquet de clôture pour un champ.
+- Les piquets se créent donc en bûchant : à mesure qu'on abat des arbres à 4 pieds, notre champ se dessine, un piquet à la fois. Pas besoin de fabriquer des piquets à part.
+- Correction d'Alex : les cochons servent à la viande pour nourrir le village (et rien d'autre).
+
+### Piocher
+- Une pioche pour sortir du minerai des grosses roches.
+- Le fer sert à construire les défenses.
+
+### On voit notre héros
+La hache et la pioche ne sont pas des armes qu'on choisit. On arrive à un arbre ou à une grosse roche, la vue recule, et on voit notre propre personnage bûcher ou piocher, en 3D.
+
+### Le héros
+Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
+
+## Reconstruire les villages
+- Aujourd'hui on ne peut pas entrer dans les maisons.
+- Dans un village repris, on voit l'état de chaque maison, une par une.
+- On répare une maison avec le bois : 5 arbres pour refaire les portes et les fenêtres. Plus de bois pour loger plus de monde.
+- Une maison réparée se donne à des habitants : le village se repeuple.
+- On ajoute des défenses (avec le fer) pour que l'ennemi ne reprenne pas le village.
+
+## Le village de survie et la ferme
+- Des vaches : le lait et la viande. Il leur faut des champs clôturés.
+- Un enclos à poules : les œufs.
+- Des cochons : la viande, pour nourrir le village.
+- **Tout passe par le magasin du village** : ce qu'on produit et ce qu'on achète.
+
+## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
+- le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;
+- la hache, la pioche, la canne de peinture ;
+- un arbre marqué, un arbre qui tombe, la souche au ras du sol, la souche de 4 pieds, les billots, la pile de 2x4 ;
+- la grosse roche à minerai, le minerai de fer ;
+- les villageois qui transportent le bois (et leur charrette ou leur camion) ;
+- une maison en trois états : abandonnée, en réparation, réparée ;
+- les défenses : palissade, barricade, tour de guet, sacs de sable ;
+- la ferme : grange, clôture de champ, vache, poule, poulailler, cochon, enclos.
+
+## Questions pour Alex (ajouts du 29 décembre)
+- Combien de fer pour une défense, et combien de 2x4 pour une maison complète ?
+- Le magasin paie le bois et la viande en quoi : en ferraille, comme le reste ?
+- Les villageois viennent chercher le bois à pied, en charrette ou en camion ?
+- La journée du jeu finit à 18 h aujourd'hui : on l'allonge jusqu'à 20 h pour le camp ?
+
