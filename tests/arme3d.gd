@@ -13,6 +13,7 @@ func _shot(name: String) -> void:
 
 func _initialize() -> void:
 	root.set_meta("test_mode", true)
+	root.set_disable_input(true)
 	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	for i in range(30):

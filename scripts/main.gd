@@ -14,6 +14,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const MapScript := preload("res://scripts/map_view.gd")
+const EtabliScript := preload("res://scripts/etabli.gd")
 const MAX_ENEMIES := 6
 var player: CharacterBody3D
 var hud: CanvasLayer
@@ -73,6 +74,11 @@ var taken: Array[int] = []           # numéros des objets déjà ramassés
 var next_pickup_id: int = 0
 var won: bool = false
 var map_view: Control
+var etabli: Control
+var near_bench: bool = false
+const PIECE_LABELS := {"ressort": "Ressort", "culasse": "Culasse", "canon": "Canon", "detente": "Détente", "crosse": "Crosse"}
+const LEVEL_LABELS := ["", "gris", "bleu", "rouge", "or"]
+const LEVEL_COLORS := [Color.WHITE, Color(0.54, 0.55, 0.57), Color(0.12, 0.42, 1.0), Color(0.85, 0.13, 0.1), Color(0.85, 0.64, 0.1)]
 # --- Alarmes des villages et renforts d'élite
 const ELITE_MODS := {
 	"elite_canon": ["Canon lourd", "30 % de dégâts en plus"],
@@ -134,6 +140,11 @@ func _ready() -> void:
 	hud.add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.visible = false
+	etabli = EtabliScript.new()
+	etabli.set("player", player)
+	hud.add_child(etabli)
+	etabli.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	etabli.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
 		hud.call("show_message", "La sirène hurle... Prends l'arme dans la caisse.")
@@ -170,6 +181,7 @@ func _setup_input() -> void:
 	_key("book", KEY_L)
 	_key("new_game", KEY_N)
 	_key("map", KEY_M)
+	_key("workbench", KEY_T)
 	_mouse("shoot", MOUSE_BUTTON_LEFT)
 	_mouse("spell_fire", MOUSE_BUTTON_RIGHT)
 
@@ -503,6 +515,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if Input.is_action_just_pressed("book"):
 		open_book()
+	if Input.is_action_just_pressed("workbench") and not etabli.visible and float(etabli.get("cooldown")) <= 0.0:
+		open_bench()
 	if Input.is_action_just_pressed("map"):
 		map_view.visible = not map_view.visible
 		map_view.queue_redraw()
@@ -527,7 +541,7 @@ func _physics_process(delta: float) -> void:
 		hud.call("set_hint", "E : ouvrir la caisse de ravitaillement (santé, énergie, magie)")
 	elif String(pick["mod"]) == "munitions":
 		hud.call("set_hint", "E : ouvrir la caisse de munitions (remplit tes chargeurs)")
-	elif _is_item(String(pick["mod"])):
+	elif _is_item(String(pick["mod"])) or String(pick["mod"]).begins_with("piece_"):
 		hud.call("set_hint", "E : prendre %s" % pick["label"])
 	elif String(pick["mod"]).begins_with("elite_"):
 		hud.call("set_hint", "E : monter %s sur l'arme en main (%s)" % [pick["label"], ELITE_MODS[String(pick["mod"])][1]])
@@ -573,7 +587,13 @@ func _take_pickup(i: int) -> void:
 		hud.call("show_message", "Munitions : %d chargeurs remplis." % filled)
 	elif mod == "coffre":
 		# Un coffre : on y trouve un objet (un chargeur vide si on avait déjà l'objet prévu)
-		var loot: String = LOOT[int(pick["chest"]) % LOOT.size()]
+		var chest_no := int(pick["chest"])
+		var loot: String = LOOT[chest_no % LOOT.size()]
+		# Un coffre sur quatre cache une pièce d'or (rare) ; quelques-uns un chargeur court
+		if chest_no % 4 == 3:
+			loot = "piece_%s_4" % String(PIECE_LABELS.keys()[(chest_no / 4) % 5])
+		elif chest_no % 7 == 2:
+			loot = "mag_court"
 		var problem := String(player.call("apply_mod", loot))
 		if problem != "" and loot != "chargeur_vide":
 			loot = "chargeur_vide"
@@ -582,7 +602,12 @@ func _take_pickup(i: int) -> void:
 			hud.call("show_message", problem)
 			return
 		world.call("open_chest", int(pick["chest"]))
-		hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
+		if loot.begins_with("piece_"):
+			hud.call("show_message", "Dans le coffre : une pièce d'OR (%s). Monte-la à un établi (T)." % PIECE_LABELS[loot.split("_")[1]])
+		elif loot == "mag_court":
+			hud.call("show_message", "Dans le coffre : un chargeur court. Monte-le à un établi (T).")
+		else:
+			hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
 		_add_xp(25)
 	elif mod != "" and not mod.begins_with("elite_"):
 		# Une pièce : elle reste par terre si l'arme en main ne peut pas la recevoir
@@ -590,7 +615,9 @@ func _take_pickup(i: int) -> void:
 		if refusal != "":
 			hud.call("show_message", refusal)
 			return
-		if mod == "chargeur_vide":
+		if mod.begins_with("piece_"):
+			hud.call("show_message", "%s ramassé. Monte cette pièce à un établi (T), dans un chalet de chasse." % pick["label"])
+		elif mod == "chargeur_vide":
 			hud.call("show_message", "Chargeur vide ramassé : tu le rempliras ce soir.")
 		elif _is_item(mod):
 			hud.call("show_message", "%s : nouveau look pour tes armes (C pour changer)." % pick["label"])
@@ -653,6 +680,8 @@ func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite:
 	e.position = pos
 	e.add_to_group("enemies")
 	add_child(e)
+	if is_soldier:
+		e.connect("died", _on_soldier_down.bind(e, is_elite))
 	return e
 
 
@@ -780,7 +809,7 @@ func _apply_elite(windex: int, kind: String) -> void:
 	var w: Dictionary = (player.get("weapons") as Array)[windex]
 	match kind:
 		"elite_canon":
-			w["damage"] = int(round(float(w["damage"]) * 1.3))
+			w["damage"] = float(w["damage"]) * 1.3
 		"elite_detente":
 			w["interval"] = float(w["interval"]) * 0.8
 		"elite_lunette":
@@ -898,6 +927,44 @@ func _on_elite_died(e: CharacterBody3D) -> void:
 		_add_mod_pickup(kind, String(ELITE_MODS[kind][0]), Vector3(at.x, 1.0, at.z), Color(1.0, 0.75, 0.1))
 	if elite_left <= 0:
 		hud.call("show_message", "Renforts d'élite éliminés !")
+
+
+# ---------------------------------------------------------------- établi et pièces à niveaux
+
+func bench_near() -> bool:
+	for b in (world.get("cabin_benches") as Array):
+		if (b as Vector3).distance_to(player.global_position) < 3.2:
+			return true
+	return false
+
+
+func open_bench() -> void:
+	if not bench_near():
+		hud.call("show_message", "Il faut être devant un établi, dans un chalet de chasse.")
+	elif not bool(player.get("has_weapon")):
+		hud.call("show_message", "Il te faut d'abord une arme.")
+	else:
+		etabli.call("open")
+
+
+func _drop_piece(at: Vector3, level: int) -> bool:
+	# Laisse tomber une pièce de ce niveau que le joueur n'a pas encore
+	var stock: Dictionary = player.get("piece_stock")
+	var missing: Array = []
+	for piece in stock:
+		if not (stock[piece] as Array).has(level):
+			missing.append(piece)
+	if missing.is_empty():
+		return false
+	var piece_name: String = missing[rng.randi_range(0, missing.size() - 1)]
+	_add_mod_pickup("piece_%s_%d" % [piece_name, level], "%s niveau %s" % [PIECE_LABELS[piece_name], LEVEL_LABELS[level]], Vector3(at.x, 1.0, at.z), LEVEL_COLORS[level])
+	return true
+
+
+func _on_soldier_down(e: CharacterBody3D, is_elite: bool) -> void:
+	# Soldats ordinaires : parfois une pièce bleue. Soldats d'élite : souvent une pièce rouge.
+	if rng.randf() < (0.4 if is_elite else 0.15):
+		_drop_piece(e.global_position + Vector3(0.8, 0, 0.5), 3 if is_elite else 2)
 
 
 func found_count() -> int:
@@ -1130,6 +1197,10 @@ func _every_second() -> void:
 				if (a as Node).has_meta("site") and int((a as Node).get_meta("site")) == i and String((a as Node).get("role")) == "":
 					(a as Node).queue_free()
 			site_state[i] = 0
+	var at_bench := bench_near()
+	if at_bench and not near_bench:
+		hud.call("show_message", "Établi : appuie sur T pour monter ton arme pièce par pièce.")
+	near_bench = at_bench
 	_check_alarms(here)
 	# Les camps ennemis
 	var camps: Array = world.get("enemy_camps")
@@ -1284,6 +1355,7 @@ func save_game(next_day: int) -> void:
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"sites": site_state, "camps": camp_state, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
+		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -1359,6 +1431,16 @@ func _restore_after_start() -> void:
 	for n in (loaded.get("skins", [0, 1]) as Array):
 		skins.append(int(n))
 	player.set("unlocked_skins", skins)
+	# Pièces à niveaux et chargeurs déjà trouvés
+	var stock: Dictionary = player.get("piece_stock")
+	var saved_stock: Dictionary = loaded.get("piece_stock", {})
+	for piece in saved_stock:
+		var levels: Array = []
+		for n in (saved_stock[piece] as Array):
+			levels.append(int(n))
+		stock[String(piece)] = levels
+	if loaded.has("mag_stock"):
+		player.set("mag_stock", loaded["mag_stock"])
 	var states: Array = loaded.get("weapons", [])
 	for index in range(states.size()):
 		var state: Dictionary = states[index]

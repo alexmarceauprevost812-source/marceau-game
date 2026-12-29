@@ -26,7 +26,7 @@ func _dump(n: Node, depth: int) -> void:
 
 
 func _initialize() -> void:
-	for f in ["arme_1940_mitraillette_metal_fps", "accessoires_armes", "ameliorations_elite"]:
+	for f in ["arme_1940_mitraillette_metal", "chargeurs"]:
 		print("===== ", f)
 		var scene := load("res://assets/armes/%s.glb" % f) as PackedScene
 		if scene == null:

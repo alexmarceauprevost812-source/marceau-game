@@ -4,6 +4,7 @@ extends CharacterBody3D
 signal weapon_taken(index: int)
 
 const WeaponModels := preload("res://scripts/weapon_models.gd")
+const BrasModifier := preload("res://scripts/bras_modifier.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const FireballScript := preload("res://scripts/fireball.gd")
 
@@ -60,6 +61,13 @@ var bob_time: float = 0.0
 var since_hit: float = 0.0
 var dead: bool = false
 var cry_count: int = 0
+# --- Pièces à niveaux (1 gris, 2 bleu, 3 rouge, 4 or) et types de chargeurs
+const PIECES := ["ressort", "culasse", "canon", "detente", "crosse"]
+const MAG_TYPES := ["court", "normal", "tambour"]
+var piece_data: Dictionary = {}                      # contenu de ameliorations_pieces.json
+var piece_stock: Dictionary = {"ressort": [1], "culasse": [1], "canon": [1], "detente": [1], "crosse": [1]}
+var mag_stock: Array = ["normal"]                    # types de chargeurs trouvés
+var since_shot: float = 9.0                          # secondes depuis le dernier tir
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
 var frozen: bool = false   # vrai pendant le repos au camp de survie
 var sounds: Dictionary = {}
@@ -170,6 +178,10 @@ func _add_weapon(built: Dictionary, data: Dictionary) -> void:
 		data["under"] = Vector3(0, -0.017, -0.345)
 		data["hold"] = Vector3(-0.015, -0.015, -0.06)
 		data["reload"] = 3.2
+		data["mag"] = 30
+		data["reserve"] = 150
+		data["range"] = 90.0
+		data["mag_suffix"] = "1940"
 	data["ammo"] = data["mag"]
 	# Chargeurs de rechange : chacun garde ses balles. Un chargeur vidé reste en stock.
 	var spare: Array = []
@@ -180,6 +192,17 @@ func _add_weapon(built: Dictionary, data: Dictionary) -> void:
 	data["mods"] = []       # pièces montées sur l'arme
 	data["mod_kinds"] = []
 	data["silenced"] = false
+	# Pièces internes (toutes au niveau 1 au départ) et type de chargeur
+	data["levels"] = {"ressort": 1, "culasse": 1, "canon": 1, "detente": 1, "crosse": 1}
+	data["mag_type"] = "normal"
+	data["base_mag"] = data["mag"]
+	data["base_reload"] = data["reload"]
+	if not data.has("range"):
+		data["range"] = 200.0
+	data["move"] = 1.0       # vitesse de marche avec cette arme
+	data["mag_move"] = 1.0
+	data["first"] = 1.0      # dispersion du premier tir
+	data["burst"] = 1.0      # dispersion en rafale
 	data["owned"] = false   # il faut trouver l'arme sur la carte
 	weapons.append(data)
 
@@ -252,6 +275,12 @@ func _load_glb_weapon(path: String) -> Dictionary:
 				copies[original] = copy
 				paints.append(copy)
 			mesh.set_surface_override_material(surface, copies[original])
+	# Bras gauche : manche plus mince, coude caché sous l'écran
+	var arm := gun.get_node_or_null("main_gauche/bras_gauche/Skeleton3D") as Skeleton3D
+	if arm != null:
+		var fix := BrasModifier.new()
+		arm.add_child(fix)
+		fix.setup(camera)
 	return {"model": root, "mats": {1: paints, 2: []}, "mag_node": null, "glb": gun, "anim": anim}
 
 
@@ -302,7 +331,10 @@ func _glb_mod(w: Dictionary, kind: String) -> void:
 			w["kick"] = float(w["kick"]) * 0.7
 			_attach_piece(w, "accessoires_armes", "poignee_verticale", "attache_poignee", "piece_poignee")
 		"chargeur":
-			w["mag"] = int(round(float(w["mag"]) * 1.5))
+			# Sur l'arme 3D, le grand chargeur est le tambour rond
+			if not mag_stock.has("tambour"):
+				mag_stock.append("tambour")
+			set_mag_type(weapons.find(w), "tambour")
 			w["ammo"] = w["mag"]
 		"silencieux":
 			w["silenced"] = true
@@ -342,6 +374,146 @@ func attach_elite(index: int, kind: String) -> void:
 			_attach_piece(w, "ameliorations_elite", "crosse_renforcee", "", "piece_crosse")
 			_hide_part(w, "crosse")
 			_hide_part(w, "collier")
+
+
+# ---------------------------------------------------------------- pièces à niveaux et chargeurs
+
+func pieces_info() -> Dictionary:
+	if piece_data.is_empty():
+		var f := FileAccess.open("res://assets/armes/ameliorations_pieces.json", FileAccess.READ)
+		if f:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			if parsed is Dictionary:
+				piece_data = parsed
+	return piece_data
+
+
+func _piece_factors(piece: String, level: int) -> Dictionary:
+	# Ce qu'une pièce d'un certain niveau change, en multiplicateurs
+	var f := {"damage": 1.0, "interval": 1.0, "recoil": 1.0, "kick": 1.0, "spread": 1.0, "range": 1.0, "move": 1.0, "first": 1.0, "burst": 1.0}
+	var all: Dictionary = pieces_info().get("pieces", {})
+	if not all.has(piece):
+		return f
+	for side in ["avantages", "desavantages"]:
+		var entries: Dictionary = all[piece][side]
+		for key in entries:
+			var pct := float((entries[key] as Array)[level - 1]) / 100.0
+			match String(key):
+				"degats_pct":
+					f["damage"] *= 1.0 + pct
+				"portee_pct":
+					f["range"] *= 1.0 + pct
+				"recul_vers_le_haut_pct":
+					f["recoil"] *= 1.0 + pct
+				"recul_pct":
+					f["recoil"] *= 1.0 + pct
+					f["kick"] *= 1.0 + pct
+				"cadence_pct":
+					f["interval"] /= 1.0 + pct
+				"precision_pct":
+					f["spread"] *= 1.0 - pct
+				"vitesse_de_visee_pct", "vitesse_de_marche_en_visant_pct":
+					f["move"] *= 1.0 + pct
+				"precision_premier_tir_pct":
+					f["first"] *= 1.0 - pct
+				"dispersion_en_rafale_pct":
+					f["burst"] *= 1.0 + pct
+	return f
+
+
+func paint_piece(gun: Node3D, piece: String, level: int) -> void:
+	# Montre le niveau d'une pièce par sa couleur (niveau 1 : couleur d'origine)
+	var node := gun.get_node_or_null(piece) as MeshInstance3D
+	if node == null:
+		return
+	if level <= 1:
+		node.material_override = null
+		return
+	var info: Dictionary = pieces_info()["niveaux"][str(level)]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(String(info["couleur"]))
+	m.metallic = float(info["metallic"])
+	m.roughness = float(info["roughness"])
+	m.emission_enabled = true
+	m.emission = m.albedo_color
+	m.emission_energy_multiplier = float(info["emission"])
+	node.material_override = m
+
+
+func mag_mesh(w: Dictionary, type: String) -> Mesh:
+	# Le modèle du chargeur court ou tambour pour cette arme (null = chargeur d'origine)
+	if type == "normal" or not w.has("mag_suffix"):
+		return null
+	var scene := load("res://assets/armes/chargeurs.glb") as PackedScene
+	if scene == null:
+		return null
+	var all := scene.instantiate()
+	var node := all.get_node_or_null("chargeur_%s_%s" % [type, w["mag_suffix"]]) as MeshInstance3D
+	var mesh: Mesh = node.mesh if node != null else null
+	all.free()
+	return mesh
+
+
+func add_piece(piece: String, level: int) -> String:
+	if not piece_stock.has(piece):
+		return "Pièce inconnue."
+	if (piece_stock[piece] as Array).has(level):
+		return "Tu as déjà cette pièce."
+	(piece_stock[piece] as Array).append(level)
+	(piece_stock[piece] as Array).sort()
+	_play("mag")
+	return ""
+
+
+func set_piece_level(index: int, piece: String, level: int) -> bool:
+	# Monte sur l'arme une pièce d'un autre niveau (il faut l'avoir trouvée)
+	var w: Dictionary = weapons[index]
+	if not (piece_stock.get(piece, []) as Array).has(level):
+		return false
+	var old := _piece_factors(piece, int(w["levels"][piece]))
+	var new := _piece_factors(piece, level)
+	for stat in ["interval", "recoil", "kick", "spread", "range", "move", "first", "burst"]:
+		w[stat] = float(w[stat]) / float(old[stat]) * float(new[stat])
+	# Gardé avec ses décimales : on arrondit seulement au moment du tir et de l'affichage
+	w["damage"] = float(w["damage"]) / float(old["damage"]) * float(new["damage"])
+	w["levels"][piece] = level
+	if w.has("glb"):
+		paint_piece(w["glb"] as Node3D, piece, level)
+	_refresh_hud()
+	return true
+
+
+func mag_capacity(w: Dictionary, type: String) -> int:
+	var base := float(w["base_mag"])
+	if type == "court":
+		return int(round(base * 2.0 / 3.0))
+	if type == "tambour":
+		return int(round(base * 5.0 / 3.0))
+	return int(base)
+
+
+func set_mag_type(index: int, type: String) -> bool:
+	# Change le type de chargeur : court (recharge rapide), normal, ou tambour (beaucoup de balles, lent)
+	var w: Dictionary = weapons[index]
+	if not mag_stock.has(type):
+		return false
+	w["mag_type"] = type
+	w["mag"] = mag_capacity(w, type)
+	w["reload"] = float(w["base_reload"]) * (0.8 if type == "court" else (1.35 if type == "tambour" else 1.0))
+	w["mag_move"] = 1.05 if type == "court" else (0.9 if type == "tambour" else 1.0)
+	w["ammo"] = mini(int(w["ammo"]), int(w["mag"]))
+	var spare: Array = w["mags"]
+	for i in range(spare.size()):
+		spare[i] = mini(int(spare[i]), int(w["mag"]))
+	if w.has("glb"):
+		var node := (w["glb"] as Node3D).get_node_or_null("chargeur") as MeshInstance3D
+		if node != null:
+			if not w.has("mag_mesh_orig"):
+				w["mag_mesh_orig"] = node.mesh
+			var mesh := mag_mesh(w, type)
+			node.mesh = mesh if mesh != null else (w["mag_mesh_orig"] as Mesh)
+	_refresh_hud()
+	return true
 
 
 func _war_cry() -> void:
@@ -458,7 +630,7 @@ func weapons_state() -> Array:
 	# Ce qu'il faut garder des armes dans la sauvegarde
 	var out: Array = []
 	for w in weapons:
-		out.append({"owned": w["owned"], "mods": w["mod_kinds"], "ammo": w["ammo"], "mags": w["mags"], "skin": w["skin"]})
+		out.append({"owned": w["owned"], "mods": w["mod_kinds"], "ammo": w["ammo"], "mags": w["mags"], "skin": w["skin"], "levels": w["levels"], "mag_type": w["mag_type"]})
 	return out
 
 
@@ -470,6 +642,18 @@ func restore_weapon(index: int, state: Dictionary) -> void:
 	current = index
 	for kind in (state.get("mods", []) as Array):
 		apply_mod(String(kind))
+	var saved_levels: Dictionary = state.get("levels", {})
+	for piece in saved_levels:
+		var lvl := int(saved_levels[piece])
+		if piece_stock.has(piece) and lvl > 1:
+			if not (piece_stock[piece] as Array).has(lvl):
+				(piece_stock[piece] as Array).append(lvl)
+			set_piece_level(index, String(piece), lvl)
+	var saved_type := String(state.get("mag_type", "normal"))
+	if saved_type != String(w["mag_type"]) and MAG_TYPES.has(saved_type):
+		if not mag_stock.has(saved_type):
+			mag_stock.append(saved_type)
+		set_mag_type(index, saved_type)
 	w["ammo"] = mini(int(state.get("ammo", w["ammo"])), int(w["mag"]))
 	if state.has("mags"):
 		var spare: Array = []
@@ -510,6 +694,16 @@ func fill_magazines() -> int:
 
 func apply_mod(kind: String) -> String:
 	# Monte une pièce sur l'arme en main. Renvoie "" si c'est fait, sinon la raison du refus.
+	# Pièces à niveaux et chargeur court : elles vont en stock, on les monte à l'établi
+	if kind.begins_with("piece_"):
+		var bits := kind.split("_")
+		return add_piece(bits[1], int(bits[2]))
+	if kind == "mag_court":
+		if mag_stock.has("court"):
+			return "Tu as déjà un chargeur court."
+		mag_stock.append("court")
+		_play("mag")
+		return ""
 	if not has_weapon:
 		return "Il te faut d'abord une arme."
 	var w: Dictionary = weapons[current]
@@ -565,6 +759,7 @@ func apply_mod(kind: String) -> String:
 		"chargeur":
 			# Chargeur long : moitié plus de munitions
 			w["mag"] = int(round(float(w["mag"]) * 1.5))
+			w["base_mag"] = int(round(float(w["base_mag"]) * 1.5))
 			w["ammo"] = w["mag"]
 			if w["mag_node"] != null:
 				(w["mag_node"] as Node3D).scale *= 1.3
@@ -622,6 +817,9 @@ func _physics_process(delta: float) -> void:
 	if hud:
 		hud.call("set_stamina", stamina, exhausted)
 	var speed: float = SPRINT_SPEED if sprinting else WALK_SPEED
+	if has_weapon:
+		# Les pièces lourdes et le tambour ralentissent un peu
+		speed *= float(weapons[current]["move"]) * float(weapons[current]["mag_move"])
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
@@ -651,6 +849,7 @@ func _update_weapon(delta: float) -> void:
 		return
 	var w: Dictionary = weapons[current]
 	cooldown = maxf(0.0, cooldown - delta)
+	since_shot += delta
 	cycle_left = maxf(0.0, cycle_left - delta)
 
 	# Fin du rechargement
@@ -821,11 +1020,14 @@ func _fire(w: Dictionary) -> void:
 	# Raycast depuis le centre de l'écran, avec une petite dispersion
 	var cam_basis := camera.global_transform.basis
 	var spread := float(w["spread"])
+	# Premier tir (après une pause) ou rafale : la détente change la dispersion
+	spread *= float(w["first"]) if since_shot > 0.4 else float(w["burst"])
+	since_shot = 0.0
 	if Vector2(velocity.x, velocity.z).length() > 1.0:
 		spread *= 2.0
 	var forward := (-cam_basis.z + cam_basis.x * rng.randf_range(-spread, spread) + cam_basis.y * rng.randf_range(-spread, spread)).normalized()
 	var from := camera.global_position
-	var end_pos := from + forward * 200.0
+	var end_pos := from + forward * float(w["range"])
 	var query := PhysicsRayQueryParameters3D.create(from, end_pos)
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -833,7 +1035,7 @@ func _fire(w: Dictionary) -> void:
 		end_pos = hit["position"]
 		var col: Object = hit["collider"]
 		if col != null and col.has_method("take_damage") and not (col as Node).is_in_group("allies"):
-			col.call("take_damage", int(w["damage"]), end_pos)
+			col.call("take_damage", int(round(float(w["damage"]))), end_pos)
 			if hud:
 				hud.call("show_hit")
 		_spawn_impact(end_pos, color)

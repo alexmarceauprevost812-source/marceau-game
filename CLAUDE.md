@@ -58,7 +58,18 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - Les trois autres armes du jeu sont encore construites par code. Pas encore branchés : mitraillette bois, pliante 1940, perforée 1950, `mains_magie_fps.glb`, camouflages `camo_*.png`.
 - `tests/arme3d.gd` enregistre des images de l'arme 3D ; `tests/inspecte.gd` affiche les noeuds et animations d'un .glb.
 
+## Établi, pièces à niveaux et chargeurs
+
+- `scripts/etabli.gd` : écran de l'établi (touche T devant l'établi d'un chalet de chasse). W/S choisit la pièce, A/D change le niveau. L'arme se monte avec l'animation `assemblage` ; avantages en vert, désavantages en rouge.
+- Chiffres dans `assets/armes/ameliorations_pieces.json` (fait par l'autre Claude, à ajuster en jouant). Pièces : ressort, culasse, canon, détente, crosse ; niveaux 1 gris, 2 bleu, 3 rouge, 4 or. Il faut trouver une pièce avant de la monter ; une pièce trouvée sert à toutes les armes.
+- Où les trouver : bleu sur les soldats ordinaires (15 %), rouge sur les soldats d'élite (40 %), or dans un coffre sur quatre.
+- Chargeurs : court (20), normal (30), tambour (50, donné par la pièce « chargeur »). Les autres armes gardent les mêmes proportions selon leur chargeur d'origine.
+- Il n'y a pas encore de visée dans le jeu : « vitesse de visée » et « marche en visant » changent la vitesse de marche.
+- Lancer plusieurs tests en même temps : donner à chacun son propre dossier `APPDATA`, sinon ils partagent `sauvegarde_test.json`.
+
 ## Organisation
+
+- `scripts/bras_modifier.gd` : bras gauche en vue du joueur (manche amincie, coude accroché sous l'écran ; la main suit les animations). Réglages : `elbow` et `thickness`.
 
 - `scripts/world.gd` : le monde ouvert et les endroits utiles au jeu. `scripts/map_view.gd` : la carte à l'écran (touche M). `tests/carte.gd` enregistre des images, `tests/fps.gd` mesure la fluidité.
 
