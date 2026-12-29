@@ -50,8 +50,8 @@ var cache: Dictionary = {}
 var survivor_sites: Array[Vector3] = []   # où attend chaque survivant du pays (nombre fixe)
 var enemy_camps: Array[Dictionary] = []   # {"pos", "flag"} : camps des soldats qui volent le pays
 var alarms: Array[Dictionary] = []        # un par village : {"pos", "lamp"}
-var crates: Array[Dictionary] = []        # {"pos", "kind", "lid"} : caisses de ravitaillement ou de munitions
-var chests: Array[Dictionary] = []        # {"pos", "lid"} : coffres à ouvrir
+var crates: Array[Dictionary] = []        # {"pos", "kind", "model"} : caisses de ravitaillement ou de munitions
+var chests: Array[Dictionary] = []        # {"pos", "model"} : coffres à ouvrir
 var places: Array[Dictionary] = []        # {"name", "type", "pos"} : tous les lieux à découvrir
 var clearings: Array = []                 # [centre, rayon] : là où la forêt ne pousse pas
 var trails: Array = []                    # [a, b] : sentiers gardés dégagés
@@ -1180,20 +1180,73 @@ func _site_free(p: Vector3) -> bool:
 
 
 func _chest(pos: Vector3, yaw: float) -> void:
-	# Un coffre de bois cerclé de fer. Le couvercle s'ouvre quand on le fouille.
-	var wood := mat(Color(0.42, 0.28, 0.14), 0.9)
-	var iron := mat(Color(0.2, 0.2, 0.22), 0.5, 0.8)
-	var g := group(pos, yaw)
-	box(g, Vector3(0, 0.3, 0), Vector3(1.1, 0.6, 0.7), wood)
-	for sx in [-0.4, 0.4]:
-		var x: float = sx
-		box(g, Vector3(x, 0.3, 0), Vector3(0.08, 0.62, 0.72), iron, false)
-	var lid := Node3D.new()
-	lid.position = Vector3(0, 0.6, -0.35)
-	g.add_child(lid)
-	box(lid, Vector3(0, 0.08, 0.35), Vector3(1.12, 0.16, 0.72), wood, false)
-	box(lid, Vector3(0, 0.02, 0.71), Vector3(0.14, 0.14, 0.04), mat(Color(0.9, 0.75, 0.2), 0.4, 0.8, 0.6), false)
-	chests.append({"pos": pos + Vector3(0, 0.9, 0), "lid": lid})
+	# Un coffre de bois cerclé de fer : pièces, peintures, chargeurs
+	chests.append({"pos": pos + Vector3(0, 0.9, 0), "model": _container("coffre", pos, yaw)})
+
+
+func _container(file: String, pos: Vector3, yaw: float) -> Node3D:
+	# Coffre ou caisse en 3D (faits par l'autre Claude) : animations « ouvrir » et « fermer »
+	var model := (load("res://assets/objets/%s.glb" % file) as PackedScene).instantiate() as Node3D
+	model.position = pos
+	model.rotation.y = yaw
+	add_child(model)
+	# Certains fichiers sont ouverts au repos : on part toujours du début de « ouvrir » (fermé)
+	var anim := model.get_node("AnimationPlayer") as AnimationPlayer
+	anim.play("ouvrir")
+	anim.seek(0.0, true)
+	anim.stop(true)
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).visibility_range_end = 110.0
+	box(model, Vector3(0, 0.25, 0), Vector3(0.8, 0.5, 0.5), mat(Color.WHITE)).visible = false   # pour ne pas passer à travers
+	return model
+
+
+func open_container(model: Node3D, item: Node3D, at_once: bool) -> void:
+	# Ouvre le couvercle. L'objet trouvé (item) sort, monte en tournant, puis disparaît.
+	var anim := model.get_node("AnimationPlayer") as AnimationPlayer
+	anim.play("ouvrir")
+	var shine := model.find_child("lueur", true, false) as Node3D
+	if at_once:
+		shine.visible = false
+		anim.seek(anim.get_animation("ouvrir").length, true)   # déjà vidé dans la sauvegarde
+		return
+	var inside := model.find_child("contenu", true, false) as Node3D
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.82, 0.45)
+	glow.omni_range = 3.0
+	glow.light_energy = 0.0
+	inside.add_child(glow)
+	var light := glow.create_tween()
+	light.tween_interval(0.35)
+	light.tween_property(glow, "light_energy", 0.7, 0.6)
+	light.tween_interval(2.2)
+	light.tween_property(glow, "light_energy", 0.0, 0.8)
+	light.tween_callback(glow.queue_free)
+	light.tween_callback(shine.hide)   # plus de lueur : on voit que c'est vide
+	if item == null:
+		return
+	inside.add_child(item)
+	item.visible = false
+	item.scale = Vector3.ONE * 0.05
+	var rise := item.create_tween()
+	rise.tween_interval(0.8)
+	rise.tween_callback(item.show)
+	rise.tween_property(item, "position:y", 0.62, 0.9).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	rise.parallel().tween_property(item, "scale", Vector3.ONE, 0.6)
+	rise.parallel().tween_property(item, "rotation:y", TAU, 2.6)
+	rise.tween_property(item, "scale", Vector3.ONE * 0.02, 0.35)
+	rise.tween_callback(item.queue_free)
+
+
+func refuse_container(model: Node3D) -> void:
+	# On n'en a pas besoin : le couvercle s'entrouvre et se referme
+	var anim := model.get_node("AnimationPlayer") as AnimationPlayer
+	if anim.is_playing():
+		return
+	anim.play("ouvrir")
+	await get_tree().create_timer(0.6).timeout
+	if is_instance_valid(anim):
+		anim.play_backwards("ouvrir")
 
 
 func _chest_site(p: Vector3) -> void:
@@ -1256,9 +1309,8 @@ func camp_cleared(index: int) -> void:
 	flag.mesh = bm
 
 
-func open_chest(index: int) -> void:
-	var lid := chests[index]["lid"] as Node3D
-	lid.rotation.x = -1.9
+func open_chest(index: int, item: Node3D = null, at_once: bool = false) -> void:
+	open_container(chests[index]["model"], item, at_once)
 
 
 func _lake(p: Vector3) -> void:
@@ -1352,34 +1404,11 @@ func _landmark(p: Vector3) -> void:
 func _crate(pos: Vector3, yaw: float, kind: String) -> void:
 	# Ravitaillement : caisse blanche à croix rouge (santé, énergie, magie).
 	# Munitions : caisse de métal vert à bande jaune (remplit tous les chargeurs).
-	var g := group(pos, yaw)
-	var lid := Node3D.new()
-	g.add_child(lid)
-	if kind == "ravitaillement":
-		var white := mat(Color(0.9, 0.9, 0.86), 0.8)
-		var red := mat(Color(0.85, 0.08, 0.08), 0.6, 0.0, 0.8)
-		box(g, Vector3(0, 0.35, 0), Vector3(1.0, 0.7, 0.8), white)
-		box(g, Vector3(0, 0.35, 0.405), Vector3(0.14, 0.42, 0.02), red, false)
-		box(g, Vector3(0, 0.35, 0.405), Vector3(0.42, 0.14, 0.02), red, false)
-		lid.position = Vector3(0, 0.7, -0.4)
-		box(lid, Vector3(0, 0.04, 0.4), Vector3(1.04, 0.08, 0.84), white, false)
-		box(lid, Vector3(0, 0.085, 0.4), Vector3(0.14, 0.01, 0.42), red, false)
-		box(lid, Vector3(0, 0.085, 0.4), Vector3(0.42, 0.01, 0.14), red, false)
-	else:
-		var green := mat(Color(0.22, 0.3, 0.16), 0.6, 0.5)
-		var yellow := mat(Color(0.95, 0.8, 0.1), 0.6, 0.0, 0.6)
-		box(g, Vector3(0, 0.25, 0), Vector3(1.1, 0.5, 0.5), green)
-		box(g, Vector3(0, 0.3, 0.255), Vector3(1.1, 0.1, 0.02), yellow, false)
-		box(g, Vector3(0.6, 0.3, 0), Vector3(0.06, 0.06, 0.3), mat(Color(0.1, 0.1, 0.1), 0.5, 0.8), false)
-		lid.position = Vector3(0, 0.5, -0.25)
-		box(lid, Vector3(0, 0.03, 0.25), Vector3(1.14, 0.06, 0.54), green, false)
-		box(lid, Vector3(0, 0.065, 0.25), Vector3(1.14, 0.01, 0.1), yellow, false)
-	crates.append({"pos": pos + Vector3(0, 0.9, 0), "kind": kind, "lid": lid})
+	crates.append({"pos": pos + Vector3(0, 0.9, 0), "kind": kind, "model": _container("caisse_" + kind, pos, yaw)})
 
 
-func open_crate(index: int) -> void:
-	var lid := crates[index]["lid"] as Node3D
-	lid.rotation.x = -1.9
+func open_crate(index: int, item: Node3D = null, at_once: bool = false) -> void:
+	open_container(crates[index]["model"], item, at_once)
 
 
 func _road_crates() -> void:

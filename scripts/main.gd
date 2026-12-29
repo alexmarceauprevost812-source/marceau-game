@@ -688,19 +688,21 @@ func _take_pickup(i: int) -> void:
 	elif mod == "ravitaillement":
 		if float(player.get("health")) >= 100.0 and float(player.get("stamina")) >= 100.0 and float(player.get("mana")) >= 100.0:
 			hud.call("show_message", "Tu es déjà en pleine forme. Garde cette caisse pour plus tard.")
+			world.call("refuse_container", (world.get("crates") as Array)[int(pick["crate"])]["model"])
 			return
 		player.set("health", 100.0)
 		player.set("stamina", 100.0)
 		player.set("mana", 100.0)
 		player.set("exhausted", false)
-		world.call("open_crate", int(pick["crate"]))
+		world.call("open_crate", int(pick["crate"]), _loot_node("ravitaillement"))
 		hud.call("show_message", "Ravitaillement : santé, énergie et magie au plein.")
 	elif mod == "munitions":
 		var filled := int(player.call("fill_magazines"))
 		if filled == 0:
 			hud.call("show_message", "Tes chargeurs sont déjà pleins. Garde cette caisse pour plus tard.")
+			world.call("refuse_container", (world.get("crates") as Array)[int(pick["crate"])]["model"])
 			return
-		world.call("open_crate", int(pick["crate"]))
+		world.call("open_crate", int(pick["crate"]), _loot_node("munitions"))
 		hud.call("show_message", "Munitions : %d chargeurs remplis." % filled)
 	elif mod == "coffre":
 		# Un coffre : on y trouve un objet (un chargeur vide si on avait déjà l'objet prévu)
@@ -717,8 +719,9 @@ func _take_pickup(i: int) -> void:
 			problem = String(player.call("apply_mod", loot))
 		if problem != "":
 			hud.call("show_message", problem)
+			world.call("refuse_container", (world.get("chests") as Array)[chest_no]["model"])
 			return
-		world.call("open_chest", int(pick["chest"]))
+		world.call("open_chest", chest_no, _loot_node(loot))
 		if loot.begins_with("piece_"):
 			hud.call("show_message", "Dans le coffre : une pièce d'OR (%s). Monte-la à un établi (T)." % PIECE_LABELS[loot.split("_")[1]])
 		elif loot == "mag_court":
@@ -748,6 +751,60 @@ func _take_pickup(i: int) -> void:
 	hud.call("set_hint", "")
 	if mod == "":
 		player.call("give_weapon", int(pick["index"]))
+
+
+func _loot_node(kind: String) -> Node3D:
+	# L'objet qu'on voit sortir d'un coffre ou d'une caisse
+	var holder := Node3D.new()
+	var part: MeshInstance3D = null
+	var gold := false
+	var accessories := {"viseur": "viseur_point_rouge", "poignee": "poignee_verticale", "silencieux": "silencieux"}
+	var gun: Node = ((player.get("weapons") as Array)[0] as Dictionary).get("glb")
+	if accessories.has(kind):
+		part = player.call("_take_piece", "accessoires_armes", accessories[kind]) as MeshInstance3D
+	elif kind == "mag_court":
+		part = player.call("_take_piece", "chargeurs", "chargeur_court_1940") as MeshInstance3D
+	elif kind == "chargeur":
+		part = player.call("_take_piece", "chargeurs", "chargeur_tambour_1940") as MeshInstance3D
+	elif gun != null and (kind == "chargeur_vide" or kind == "munitions" or kind.begins_with("piece_")):
+		# Copie de la vraie pièce de la mitraillette ; les pièces des coffres sont en or
+		gold = kind.begins_with("piece_")
+		var source := gun.get_node_or_null(kind.split("_")[1] if gold else "chargeur") as MeshInstance3D
+		if source != null:
+			part = MeshInstance3D.new()
+			part.mesh = source.mesh
+	if part != null:
+		if gold:
+			part.material_override = _mat(LEVEL_COLORS[4], 0.3, 0.8, 0.5)
+		holder.add_child(part)
+		# Toutes les pièces à une taille facile à voir, centrées sur le point « contenu »
+		var bounds := part.get_aabb()
+		var size := 0.45 / maxf(bounds.get_longest_axis_size(), 0.01)
+		part.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), -bounds.get_center() * size)
+	elif kind.begins_with("peinture_"):
+		var skin: Dictionary = (player.get("SKINS") as Array)[int(kind.trim_prefix("peinture_"))]
+		var can := MeshInstance3D.new()
+		var tube := CylinderMesh.new()
+		tube.top_radius = 0.045
+		tube.bottom_radius = 0.045
+		tube.height = 0.2
+		tube.material = _mat(skin["main"], 0.4, 0.2, 0.3)
+		can.mesh = tube
+		holder.add_child(can)
+		_child_box(holder, Vector3(0, 0.125, 0), Vector3(0.05, 0.05, 0.05), _mat(Color(0.9, 0.9, 0.9), 0.4))
+	elif kind == "sapin":
+		var needles := _mat(Color(0.1, 0.36, 0.13), 0.9)
+		_child_box(holder, Vector3.ZERO, Vector3(0.015, 0.34, 0.015), _mat(Color(0.35, 0.22, 0.12), 0.9))
+		for k in range(6):
+			_child_box(holder, Vector3(0, -0.1 + k * 0.05, 0), Vector3(0.22 - k * 0.03, 0.012, 0.03), needles)
+			_child_box(holder, Vector3(0, -0.08 + k * 0.05, 0), Vector3(0.03, 0.012, 0.22 - k * 0.03), needles)
+	else:
+		# Trousse de secours
+		_child_box(holder, Vector3.ZERO, Vector3(0.3, 0.2, 0.12), _mat(Color(0.95, 0.95, 0.93), 0.6))
+		for side in [-0.063, 0.063]:
+			_child_box(holder, Vector3(0, 0, float(side)), Vector3(0.12, 0.04, 0.006), _mat(Color(0.85, 0.08, 0.08), 0.6))
+			_child_box(holder, Vector3(0, 0, float(side)), Vector3(0.04, 0.12, 0.006), _mat(Color(0.85, 0.08, 0.08), 0.6))
+	return holder
 
 
 func _is_item(kind: String) -> bool:
@@ -1645,9 +1702,9 @@ func _remove_taken() -> void:
 			if pickups[i]["node"] != null:
 				(pickups[i]["node"] as Node3D).queue_free()
 			if int(pickups[i]["chest"]) >= 0:
-				world.call("open_chest", int(pickups[i]["chest"]))
+				world.call("open_chest", int(pickups[i]["chest"]), null, true)
 			if pickups[i].has("crate"):
-				world.call("open_crate", int(pickups[i]["crate"]))
+				world.call("open_crate", int(pickups[i]["crate"]), null, true)
 			pickups.remove_at(i)
 
 
