@@ -137,6 +137,7 @@ func _ready() -> void:
 	add_child(world)
 	world.call("build")
 	Decor.maquiller(world)
+	Decor.montagnes(world)
 	for i in range((world.get("survivor_sites") as Array).size()):
 		site_state.append(0)
 		site_wait.append(0.0)
