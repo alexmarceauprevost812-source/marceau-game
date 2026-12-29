@@ -33,6 +33,9 @@ func _run() -> void:
 		["2_chalet", Vector3(-52, 2.0, -192), Vector3(-70, 1.6, -200)],
 		["3_rue", Vector3(-9, 1.7, -52), Vector3(6, 2.2, -92)],
 		["4_foret", Vector3(-120, 1.7, -150), Vector3(-160, 3.0, -190)],
+		["5_horizon", Vector3(0, 1.7, -40), Vector3(-300, 40, -500)],
+		["6_ensemble", Vector3(-900, 700, -100), Vector3(0, 0, -560)],
+		["7_nord", Vector3(40, 9, -700), Vector3(60, 60, -1500)],
 	]
 	for v in views:
 		cam.look_at_from_position(v[1], v[2], Vector3.UP)

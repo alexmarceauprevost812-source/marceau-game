@@ -6,6 +6,7 @@ extends RefCounted
 #   const Decor := preload("res://scripts/decor.gd")
 #   Decor.ciel(env, sky_mat, sun)        # à la fin de _build_environment()
 #   Decor.maquiller(world)               # juste après world.call("build")
+#   Decor.montagnes(world)               # vraies montagnes à la place des cônes
 # Et dans le palier du ciel (là où sky_mat.sky_top_color change) :
 #   Decor.nuit(sky_mat, night)
 # Forêt (dans world.gd, à la place des cônes et du tronc de _forest) :
@@ -65,6 +66,11 @@ static func habiller(m: StandardMaterial3D, sorte: String, echelle: float = 0.0)
 static func maquiller(world: Node3D) -> int:
 	# Regarde chaque matériau du monde (world.cache) et choisit sa texture d'après sa couleur et son usage
 	var cache: Dictionary = world.get("cache")
+	# Une lumière éteinte (la lune, le jour) ferait un rond noir dans le ciel maintenant que la brume ne le cache plus
+	if world.get_parent() != null:
+		for n in world.get_parent().get_children():
+			if n is DirectionalLight3D and (n as DirectionalLight3D).light_energy <= 0.001:
+				(n as DirectionalLight3D).sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	var usage := {}   # matériau -> {grand, sol, toit}
 	_visiter(world, usage)
 	var faits := 0
@@ -86,7 +92,7 @@ static func maquiller(world: Node3D) -> int:
 	return faits
 
 
-static func ciel(env: Environment, sky_mat: ProceduralSkyMaterial, sun: DirectionalLight3D = null) -> void:
+static func ciel(env: Environment, sky_mat: ProceduralSkyMaterial, sun: DirectionalLight3D = null, lune: DirectionalLight3D = null) -> void:
 	# Nuages par-dessus le ciel du jeu, brume plus légère, couleurs plus franches
 	var nuages := texture("nuages")
 	if nuages != null:
@@ -99,6 +105,8 @@ static func ciel(env: Environment, sky_mat: ProceduralSkyMaterial, sun: Directio
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.04
 	env.adjustment_saturation = 1.12
+	if lune != null:
+		lune.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY   # sinon le ciel dessine un rond noir là où est la lune éteinte
 	if sun != null:
 		sun.light_color = Color(1.0, 0.95, 0.86)
 		sun.shadow_blur = 1.5
@@ -107,8 +115,103 @@ static func ciel(env: Environment, sky_mat: ProceduralSkyMaterial, sun: Directio
 static func nuit(sky_mat: ProceduralSkyMaterial, night: float) -> void:
 	# À appeler quand la nuit avance (0 = jour, 1 = nuit) : les nuages rosissent puis s'éteignent
 	var dusk := sin(night * PI)
+	sky_mat.sun_angle_max = lerpf(30.0, 0.0, smoothstep(0.3, 0.6, night))   # le rond du soleil s'efface avec lui
 	sky_mat.ground_bottom_color = Color(0.5, 0.56, 0.6).lerp(Color(0.03, 0.04, 0.07), night)
 	sky_mat.sky_cover_modulate = Color(0.55, 0.55, 0.55).lerp(Color(0.6, 0.33, 0.24), dusk * 0.7).lerp(Color(0.04, 0.05, 0.09), night * night)
+
+
+# ---------------------------------------------------------------- montagnes
+
+static func montagnes(world: Node3D) -> void:
+	# De vraies montagnes autour du pays, à la place des cônes. Décor seulement : le terrain de jeu reste plat.
+	for n in world.get_children():
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh is CylinderMesh:
+			var cone := (n as MeshInstance3D).mesh as CylinderMesh
+			if cone.top_radius == 0.0 and cone.bottom_radius >= 100.0:
+				(n as MeshInstance3D).visible = false
+	var cretes := FastNoiseLite.new()
+	cretes.seed = 54
+	cretes.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	cretes.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	cretes.fractal_octaves = 5
+	cretes.frequency = 0.0021
+	var massifs := FastNoiseLite.new()
+	massifs.seed = 7
+	massifs.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	massifs.frequency = 0.0011
+	var pas := 24.0
+	var x0 := -1560.0
+	var z0 := -2100.0
+	var nx := 131
+	var nz := 126
+	var h := PackedFloat32Array()
+	h.resize(nx * nz)
+	for j in range(nz):
+		for i in range(nx):
+			h[j * nx + i] = _hauteur(x0 + i * pas, z0 + j * pas, cretes, massifs)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in range(nz):
+		for i in range(nx):
+			var y := h[j * nx + i]
+			var dx := h[j * nx + mini(i + 1, nx - 1)] - h[j * nx + maxi(i - 1, 0)]
+			var dz := h[mini(j + 1, nz - 1) * nx + i] - h[maxi(j - 1, 0) * nx + i]
+			st.set_color(_couleur(y, sqrt(dx * dx + dz * dz) / (2.0 * pas)))
+			st.add_vertex(Vector3(x0 + i * pas, y, z0 + j * pas))
+	for j in range(nz - 1):
+		for i in range(nx - 1):
+			var a := j * nx + i
+			if maxf(maxf(h[a], h[a + 1]), maxf(h[a + nx], h[a + nx + 1])) < -0.5:
+				continue   # sous le sol du jeu : pas besoin de le dessiner
+			st.add_index(a)
+			st.add_index(a + 1)
+			st.add_index(a + nx)
+			st.add_index(a + 1)
+			st.add_index(a + nx + 1)
+			st.add_index(a + nx)
+	st.generate_normals()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 1.0
+	m.metallic_specular = 0.1
+	m.albedo_texture = texture("roche")
+	m.albedo_color = Color(1.7, 1.7, 1.7)
+	m.normal_enabled = true
+	m.normal_texture = texture("roche_n")
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(0.03, 0.03, 0.03)
+	var mi := MeshInstance3D.new()
+	mi.name = "Montagnes"
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)
+
+
+static func _hauteur(x: float, z: float, cretes: FastNoiseLite, massifs: FastNoiseLite) -> float:
+	# 0 dans le pays (x de -630 à 630, z de -1170 à 132), puis ça monte
+	var dx := maxf(absf(x) - 630.0, 0.0)
+	var dz := maxf(maxf(z - 132.0, -1170.0 - z), 0.0)
+	var d := sqrt(dx * dx + dz * dz)
+	if d <= 0.0:
+		return -2.0
+	var pied := smoothstep(0.0, 330.0, d)
+	var haut := smoothstep(120.0, 700.0, d)
+	var crete := (cretes.get_noise_2d(x, z) + 1.0) * 0.5
+	var massif := (massifs.get_noise_2d(x, z) + 1.0) * 0.5
+	var sud := lerpf(1.0, 0.45, smoothstep(132.0, 420.0, z))            # plus bas derrière le Camp 54
+	var bord := 1.0 - smoothstep(0.82, 1.0, maxf(absf(x) / 1560.0, absf(z + 600.0) / 1500.0))
+	return -2.0 + pied * (28.0 + 14.0 * crete + haut * (70.0 + 170.0 * massif) * crete * 1.15) * sud * bord
+
+
+static func _couleur(y: float, pente: float) -> Color:
+	var c := Color(0.2, 0.3, 0.14).lerp(Color(0.1, 0.2, 0.11), smoothstep(2.0, 25.0, y))   # pré, puis forêt
+	var roche := Color(0.36, 0.36, 0.34)
+	c = c.lerp(roche, smoothstep(0.5, 0.85, pente))
+	c = c.lerp(roche, smoothstep(95.0, 125.0, y) * 0.6)
+	return c.lerp(Color(0.88, 0.9, 0.94), smoothstep(118.0, 150.0, y) * (1.0 - smoothstep(0.75, 1.15, pente) * 0.6))
 
 
 # ---------------------------------------------------------------- forêt

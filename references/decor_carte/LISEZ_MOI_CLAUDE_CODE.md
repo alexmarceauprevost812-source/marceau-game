@@ -35,6 +35,23 @@ Decor.sapins(self, spots)
 - `Decor.forme("roche_a")` donne un Mesh à poser où tu veux (pas de collision fournie).
 - Pas encore de niveaux de détail : 13 000 sapins × environ 340 triangles = environ 4,4 millions de triangles si tout est à l'écran. Si la fluidité baisse, mettre `visibility_range_end` sur les MultiMeshInstance3D ou découper la forêt par zones.
 
+## Vraies montagnes (étape 3)
+```gdscript
+Decor.montagnes(world)      # après Decor.maquiller(world)
+```
+- Cache les 49 cônes de `_mountains()` et construit à la place un anneau de montagnes tout autour du pays : crêtes, forêt en bas, roche sur les pentes, neige au-dessus de 120 m. Sommets vers 150 à 250 m, plus bas au sud derrière le Camp 54.
+- Fabriqué par calcul au démarrage (FastNoiseLite, graine fixe : toujours les mêmes montagnes). Aucun fichier en plus. Environ 30 000 triangles, sans ombre portée ni collision.
+- **C'est du décor.** Le terrain de jeu reste plat : hauteur 0 de x = -630 à 630 et de z = -1170 à 132, donc rien ne change pour les maisons, les routes, les ennemis ni les murs invisibles.
+- Du vrai relief là où on marche est un autre chantier (voir plus bas).
+
+### Correction du ciel
+- Un rond noir apparaissait dans le ciel au nord : c'est `moon_light`, éteinte le jour, que le ciel dessine comme un soleil noir. La brume le cachait avant. `maquiller()` règle maintenant toute lumière directionnelle éteinte en `SKY_MODE_LIGHT_ONLY`, et `nuit()` efface le rond du soleil quand il s'éteint.
+- On peut aussi passer la lune : `Decor.ciel(env, sky_mat, sun, moon_light)`, appelé à la fin de `_build_environment()`.
+- Reste une fine ligne verticale pâle dans le ciel, au raccord de l'image des nuages. À corriger de mon côté.
+
+### Du relief dans le pays : ce que ça demanderait
+Alex y pense. Aujourd'hui tout est posé à y = 0. Pour des côtes et des vallons il faudrait : un terrain à hauteur variable avec sa collision, une fonction `hauteur(x, z)` appelée partout où on pose quelque chose (maisons, sapins, coffres, caisses, survivants, ennemis), des routes qui suivent la pente, et des zones gardées plates sous les villages. Faisable par étapes, en commençant par des vallons doux dans la forêt seulement.
+
 ## Comment ça marche
 - `maquiller(world)` lit `world.cache` (tous les matériaux de `mat()`) et choisit une texture d'après la couleur et l'usage : sol plat, toit en prisme métallique, grand mur. Les objets de moins de 1,5 m, le verre, l'eau et ce qui brille gardent leur couleur unie.
 - Les textures sont répétées dans le monde (triplanaire), donc pas besoin d'UV sur les boîtes.
