@@ -5,7 +5,7 @@ extends Control
 # [genre, ce que c'est, nom affiché, prix]
 const RAYONS := {
 	"ARMES": [
-		["arme", 4, "", 60], ["arme", 5, "", 90], ["arme", 1, "", 120], ["arme", 2, "", 200], ["arme", 3, "", 300],
+		["arme", 4, "", 60], ["arme", 5, "", 90], ["arme", 1, "", 120], ["arme", 6, "", 160], ["arme", 2, "", 200], ["arme", 7, "", 280], ["arme", 3, "", 300],
 	],
 	"MUNITIONS": [
 		["remplir", "", "Remplir tous mes chargeurs", 15],

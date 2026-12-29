@@ -388,7 +388,7 @@ func _refresh() -> void:
 		0:
 			pass   # le journal écrit tout lui-même
 		1:
-			foot.text = "[center][font_size=16]W/S : morceau   ·   A/D : changer   ·   1 à 6 : arme   ·   R : monter / démonter   ·   C : peinture   ·   Espace : continuer   ·   Retour arrière : journal[/font_size][/center]"
+			foot.text = "[center][font_size=16]W/S : morceau   ·   A/D : changer   ·   1 à 8 : arme   ·   R : monter / démonter   ·   C : peinture   ·   Espace : continuer   ·   Retour arrière : journal[/font_size][/center]"
 		2:
 			body.text = _mags_text()
 			foot.text = "[center]Espace : continuer   ·   %s[/center]" % back

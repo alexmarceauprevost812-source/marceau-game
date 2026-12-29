@@ -93,7 +93,7 @@ func open() -> void:
 		if scene != null:
 			display = scene.instantiate() as Node3D
 			(player.get("camera") as Node3D).add_child(display)
-			display.position = Vector3(-0.21, 0.02, -0.38) if w.has("handgun") else Vector3(-0.45, 0.0, -0.86)
+			display.position = Vector3(-0.21, 0.02, -0.38) if w.has("handgun") else Vector3(-0.45, 0.0, -0.86) * float(w.get("long", 1.0))
 			display.rotation = Vector3(0.3, PI * 0.5, 0)
 			for m in display.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -224,7 +224,7 @@ func _slide_all(time: float) -> void:
 	moves = create_tween().set_parallel(true)
 	if not _weapon().has("handgun") and display.get_parent() == player.get("camera"):
 		# Une arme longue en morceaux prend plus de place : on la recule un peu
-		moves.tween_property(display, "position", Vector3(-0.56, 0.0, -1.1) if apart else Vector3(-0.45, 0.0, -0.86), time)
+		moves.tween_property(display, "position", (Vector3(-0.56, 0.0, -1.1) if apart else Vector3(-0.45, 0.0, -0.86)) * float(_weapon().get("long", 1.0)), time)
 	for p in homes:
 		var goal: Vector3 = homes[p]
 		if apart:

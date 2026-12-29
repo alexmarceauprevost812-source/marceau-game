@@ -244,6 +244,9 @@ func _setup_input() -> void:
 	_key("weapon_4", KEY_4)
 	_key("weapon_5", KEY_5)
 	_key("weapon_6", KEY_6)
+	_key("weapon_7", KEY_7)
+	_key("weapon_8", KEY_8)
+	_key("spell_fire_alt", KEY_V)
 	_key("spell_heal", KEY_Q)
 	_key("spell_heart", KEY_F)
 	_key("skin", KEY_C)
@@ -606,6 +609,7 @@ func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color, fr
 	tag.outline_size = 10
 	tag.pixel_size = 0.005
 	tag.modulate = Color(1, 0.9, 0.4)
+	tag.layers = 1 << 10      # couche 11 : cachée dans la lunette (player.gd)
 	node.add_child(tag)
 	pickups.append({"node": node, "index": -1, "pos": pos, "spin": true, "mod": kind, "label": label, "id": next_pickup_id, "chest": -1, "from": from})
 	next_pickup_id += 1
@@ -658,6 +662,14 @@ func _place_pickups() -> void:
 		_add_pickup(4 + i, spot, true)
 		next_pickup_id -= 1
 		pickups[-1]["id"] = 6000 + i
+	# Les armes longues : fusil à pompe, fusil de précision
+	var longs: Array = world.get("long_spots")
+	for i in range(mini(longs.size(), (player.get("weapons") as Array).size() - 6)):
+		var by: Vector3 = longs[i]
+		_box(Vector3(by.x, 0.4, by.z), Vector3(1.4, 0.8, 0.8), _mat(Color(0.55, 0.55, 0.53), 0.9))
+		_add_pickup(6 + i, by, true)
+		next_pickup_id -= 1
+		pickups[-1]["id"] = 6100 + i
 
 
 func _start_siren() -> void:
@@ -756,7 +768,7 @@ func _take_pickup(i: int) -> void:
 			return
 		var windex := int(player.get("current"))
 		if (elite_mods.get(str(windex), []) as Array).has(mod):
-			hud.call("show_message", "Cette arme a déjà cette amélioration. Change d'arme (touches 1 à 6) pour la monter.")
+			hud.call("show_message", "Cette arme a déjà cette amélioration. Change d'arme (touches 1 à 8) pour la monter.")
 			return
 		_apply_elite(windex, mod)
 		hud.call("show_message", "%s monté : %s." % [ELITE_MODS[mod][0], ELITE_MODS[mod][1]])

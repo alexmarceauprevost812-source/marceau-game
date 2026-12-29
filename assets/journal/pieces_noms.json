@@ -18,9 +18,15 @@
   "mire_avant": "Mire avant",
   "mire_arriere": "Mire arrière",
   "runes_magiques": "Runes magiques",
+  "pompe": "Pompe",
+  "tube_magasin": "Tube à cartouches",
+  "lunette": "Lunette",
+  "bipied": "Bipied",
+  "garde_main": "Garde-main",
   "_cas_speciaux": {
     "arme_2027_pistolet_9mm": {"culasse": "Glissière"},
-    "arme_1960_revolver": {"chargeur": "Barillet", "culasse": "Chien"}
+    "arme_1960_revolver": {"chargeur": "Barillet", "culasse": "Chien"},
+    "arme_1970_fusil_pompe": {"chargeur": "Cartouche"}
   },
   "_a_ne_pas_afficher": ["balle", "douille", "flash_tir", "main_gauche", "main_droite", "attache_silencieux", "attache_viseur", "attache_poignee"]
 }

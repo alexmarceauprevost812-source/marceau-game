@@ -1,7 +1,7 @@
 extends "res://scripts/etabli.gd"
 # L'atelier des armes, le soir : le même travail que l'établi (niveaux, chargeurs, accessoires),
 # mais l'arme est posée sur le tapis vert, démontée, avec le nom de chaque morceau.
-# W/S : morceau. A/D : changer. 1 à 6 ou E : arme. R : remonter ou démonter. C : peinture.
+# W/S : morceau. A/D : changer. 1 à 8 ou E : arme. R : remonter ou démonter. C : peinture.
 
 const Journal := preload("res://scripts/journal.gd")
 const PAGE := Vector2(1344, 768)

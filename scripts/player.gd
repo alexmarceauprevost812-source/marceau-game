@@ -12,12 +12,15 @@ const WALK_SPEED := 5.5
 const SPRINT_SPEED := 8.5
 const JUMP_VELOCITY := 5.2
 const MOUSE_SENS := 0.0025
+const FOV := 75.0
+const BREATH := 3.0           # secondes sans trembler dans la lunette
 const MAX_HEALTH := 100.0
 const MAX_MANA := 100.0
 const MAX_STAMINA := 100.0
 const FIREBALL_COST := 30.0
 const HEAL_COST := 40.0
 const HOLD_POS := Vector3(0.15, -0.17, -0.3)
+const LONG_HOLD := Vector3(-0.045, 0.02, 0.185)      # une arme longue : la crosse passe derrière la caméra
 const HANDGUN_HOLD := Vector3(-0.03, 0.035, -0.12)   # une arme de poing se tient plus loin et plus haut
 # Durées du sort de boule de feu (en secondes) : les mains montent, la boule grossit,
 # les mains poussent vers l'avant, puis elles redescendent
@@ -33,7 +36,7 @@ const SKINS: Array[Dictionary] = [
 	{"name": "Origine"},
 	{"name": "Rouge et bleu", "main": Color(0.08, 0.28, 0.75), "accent": Color(0.8, 0.08, 0.08)},
 	{"name": "Désert", "main": Color(0.72, 0.6, 0.4), "accent": Color(0.35, 0.3, 0.2)},
-	{"name": "Or", "main": Color(0.9, 0.7, 0.15), "accent": Color(0.12, 0.1, 0.08)},
+	{"name": "Or", "main": Color(0.9, 0.7, 0.15), "accent": Color(0.12, 0.1, 0.08), "camo": "or_grave"},
 	{"name": "Néon", "main": Color(0.1, 0.1, 0.12), "accent": Color(0.2, 1.0, 0.4)},
 	{"name": "Camouflage sapin", "main": Color(0.16, 0.26, 0.14), "accent": Color(0.3, 0.22, 0.12), "camo": "foret"},
 	{"name": "Camouflage neige", "main": Color(0.82, 0.85, 0.88), "accent": Color(0.35, 0.42, 0.45), "camo": "neige"},
@@ -81,6 +84,16 @@ var plate_time: float = -1.0     # plus grand que 0 : on est en train de mettre 
 var plate_model: Node3D
 var plate_anim: AnimationPlayer
 var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
+# --- Visée dans une lunette (clic droit tenu)
+var scoped: bool = false             # vrai quand on voit à travers la lunette
+var hold_aim: bool = false           # pour les tests : comme si on tenait le clic droit
+var breath: float = BREATH
+var aim_clock: float = 0.0
+var sway: Vector2 = Vector2.ZERO     # tremblement ajouté à la caméra
+var scope_told: bool = false
+# --- Fusil à pompe : recharge cartouche par cartouche
+var shell_step: String = ""          # "", "debut", "cartouche" ou "fin"
+var shell_stop: bool = false         # on a cliqué : tirer après cette cartouche
 var since_shot: float = 9.0                          # secondes depuis le dernier tir
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
 var frozen: bool = false   # vrai pendant le repos au camp de survie
@@ -108,7 +121,7 @@ func _ready() -> void:
 
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 0.7, 0)
-	camera.fov = 75.0
+	camera.fov = FOV
 	camera.near = 0.02
 	add_child(camera)
 	camera.current = true
@@ -148,6 +161,8 @@ func _make_sounds() -> void:
 	_add_sound("shot_1940", Sfx.gunshot(0.7, 70.0, 0.55), -2.0)
 	_add_sound("shot_2027", Sfx.gunshot(0.4, 95.0, 0.8), -5.0)
 	_add_sound("shot_2040", Sfx.pulse(0.35), -6.0)
+	_add_sound("shot_pump", Sfx.gunshot(0.8, 52.0, 0.45), 0.0)
+	_add_sound("shot_long", Sfx.gunshot(1.3, 60.0, 0.75), 0.0)
 	_add_sound("bolt", Sfx.click(0.09, 900.0), -6.0)
 	_add_sound("mag", Sfx.click(0.12, 420.0), -4.0)
 	_add_sound("plate_break", Sfx.click(0.3, 150.0), 2.0)
@@ -275,6 +290,27 @@ func _define_weapons() -> void:
 		"hold": HANDGUN_HOLD, "sound": "shot_1940", "tracer": Color(1.0, 0.8, 0.4),
 		"handgun": true, "drum": true, "missing": ["chargeur"], "bench": "arme_1960_revolver", "camo_name": "revolver",
 	})
+	# Armes longues. L'animation « tir » contient déjà le coup de pompe ou de culasse, et la douille.
+	var pump := _load_glb_weapon("res://assets/armes/arme_1970_fusil_pompe_fps.glb", false)
+	var sniper := _load_glb_weapon("res://assets/armes/arme_2027_fusil_precision_fps.glb", false)
+	if pump.is_empty() or sniper.is_empty():
+		return
+	_add_weapon(pump, {
+		"name": "Fusil à pompe Bûcheron", "era": "1970", "damage": 14, "pellets": 8, "interval": 0.7,
+		"auto": false, "mag": 6, "reserve": 36, "reload": 5.5, "range": 45.0,
+		"kick": 0.08, "recoil": 0.04, "spread": 0.045, "bolt": false, "shell": false,
+		"muzzle": Vector3(0, 0, -0.745), "top": Vector3(0, 0.023, -0.105), "under": Vector3(0, -0.0428, -0.53),
+		"hold": LONG_HOLD, "sound": "shot_pump", "after": [0.22, 0.42], "tracer": Color(1.0, 0.8, 0.45),
+		"tube": true, "long": 1.35, "missing": ["chargeur"], "bench": "arme_1970_fusil_pompe", "camo_name": "pompe",
+	})
+	_add_weapon(sniper, {
+		"name": "Fusil de précision Harfang", "era": "2027", "damage": 130, "interval": 1.2,
+		"auto": false, "mag": 5, "reserve": 25, "reload": 3.4, "range": 600.0,
+		"kick": 0.09, "recoil": 0.05, "spread": 0.05, "bolt": false, "shell": false,
+		"muzzle": Vector3(0, 0, -0.99), "top": Vector3(0, 0.034, -0.13), "under": Vector3(0, -0.03, -0.45),
+		"hold": LONG_HOLD, "sound": "shot_long", "after": [0.38, 0.8], "tracer": Color(1.0, 0.9, 0.6),
+		"scope": 12.0, "pull": true, "long": 1.65, "missing": ["chargeur", "viseur"], "bench": "arme_2027_fusil_precision", "camo_name": "precision",
+	})
 
 
 func _load_glb_weapon(path: String, hand_on_mag: bool = true) -> Dictionary:
@@ -318,6 +354,11 @@ func _load_glb_weapon(path: String, hand_on_mag: bool = true) -> Dictionary:
 		fix.setup(camera)
 		if not hand_on_mag:
 			fix.follow = 0.75
+			if path.contains("fusil"):
+				# Arme longue : la main est loin devant, le bras passe près de la caméra
+				fix.follow = 0.6
+				fix.thickness = 0.45
+				fix.elbow = Vector3(-0.35, -0.5, 0.0)
 		else:
 			fix.gun = gun
 			fix.anim = anim
@@ -371,8 +412,8 @@ func _glb_mod(w: Dictionary, kind: String) -> void:
 			w["recoil"] = float(w["recoil"]) * 0.6
 			w["kick"] = float(w["kick"]) * 0.7
 			_attach_piece(w, "accessoires_armes", "poignee_verticale", "attache_poignee", "piece_poignee")
-		"chargeur" when w.has("handgun"):
-			# Pistolet : chargeur de poignée plus long (pas de tambour)
+		"chargeur" when lacks(w, "chargeur"):
+			# Pistolet, armes longues : un chargeur ou un tube plus long (pas de tambour)
 			w["mag"] = int(round(float(w["mag"]) * 1.5))
 			w["base_mag"] = w["mag"]
 			w["ammo"] = w["mag"]
@@ -393,6 +434,8 @@ func _glb_mod(w: Dictionary, kind: String) -> void:
 func attach_elite(index: int, kind: String) -> void:
 	# Pose le modèle 3D d'une amélioration d'élite (les chiffres sont changés ailleurs)
 	var w: Dictionary = weapons[index]
+	if kind == "elite_lunette":
+		w["scope"] = minf(float(w.get("scope", 25.0)), 25.0)   # clic droit : viser dedans
 	if not w.has("glb"):
 		return
 	match kind:
@@ -406,6 +449,8 @@ func attach_elite(index: int, kind: String) -> void:
 				if flash != null:
 					flash.position.z -= 0.17
 			_attach_piece(w, "ameliorations_elite", "canon_lourd", "attache_silencieux", "piece_canon")
+		"elite_lunette" when lacks(w, "viseur"):
+			pass   # le fusil de précision garde sa grande lunette
 		"elite_lunette":
 			if w.has("piece_viseur"):
 				(w["piece_viseur"] as Node3D).visible = false
@@ -416,8 +461,8 @@ func attach_elite(index: int, kind: String) -> void:
 			if trigger != null and w.has("piece_detente"):
 				(w["piece_detente"] as Node3D).position = trigger.position
 			_hide_part(w, "detente")
-		"elite_crosse" when w.has("handgun"):
-			pass   # ce modèle est une crosse de mitraillette : sur une arme de poing, seuls les chiffres changent
+		"elite_crosse" when w.has("handgun") or w.has("long"):
+			pass   # ce modèle est une crosse de mitraillette : sur les autres, seuls les chiffres changent
 		"elite_crosse":
 			_attach_piece(w, "ameliorations_elite", "crosse_renforcee", "", "piece_crosse")
 			_hide_part(w, "crosse")
@@ -654,8 +699,12 @@ func _select(index: int) -> void:
 		# Retour à la pose de repos (une recharge coupée ne doit pas rester figée)
 		var rest_anim := weapons[current]["anim"] as AnimationPlayer
 		rest_anim.play("tir")
-		rest_anim.advance(1.0)
+		rest_anim.advance(rest_anim.get_animation("tir").length)
+	if weapons[current].has("scope") and not scope_told and hud:
+		scope_told = true
+		get_tree().create_timer(2.5).timeout.connect(hud.show_message.bind("Clic droit tenu : viser dans la lunette   ·   Maj : retenir ton souffle\nV : boule de feu avec cette arme"))
 	reload_left = 0.0
+	shell_step = ""
 	cycle_left = 0.0
 	cooldown = 0.3
 	# L'arme remonte depuis le bas de l'écran
@@ -678,6 +727,12 @@ func _best_mag(w: Dictionary) -> int:
 	# Le chargeur de rechange le plus rempli (et plus rempli que celui en place), sinon -1
 	var spare: Array = w["mags"]
 	var best := -1
+	if w.has("tube"):
+		# Cartouches : on finit d'abord la boîte la plus vide
+		for i in range(spare.size()):
+			if int(spare[i]) > 0 and (best < 0 or int(spare[i]) < int(spare[best])):
+				best = i
+		return best
 	var most: int = int(w["ammo"])
 	for i in range(spare.size()):
 		if int(spare[i]) > most:
@@ -796,6 +851,8 @@ func apply_mod(kind: String) -> String:
 		return "Pièce inconnue."
 	if mods.has(names[kind]):
 		return "Cette arme a déjà cette pièce."
+	if kind == "viseur" and lacks(w, "viseur"):
+		return "Cette arme a déjà sa grande lunette. Prends une autre arme en main."
 	if kind == "chargeur" and w.has("drum"):
 		return "Le revolver garde son barillet de 6 coups. Prends une autre arme en main."
 	if w.has("glb"):
@@ -902,15 +959,50 @@ func _unhandled_input(event: InputEvent) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and captured:
 		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * MOUSE_SENS)
-		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * MOUSE_SENS, -1.5, 1.5)
+		var sens := MOUSE_SENS * camera.fov / FOV      # la souris ralentit avec le zoom
+		rotate_y(-mm.relative.x * sens)
+		camera.rotation.x = clampf(camera.rotation.x - mm.relative.y * sens, -1.5, 1.5)
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.is_pressed() and not captured:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _update_aim(delta: float) -> void:
+	# Clic droit tenu avec une arme à lunette : la vue zoome, puis on voit à travers la lunette
+	var w: Dictionary = weapons[current] if has_weapon else {}
+	var held := hold_aim or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("spell_fire"))
+	var want := held and w.has("scope") and not frozen and not dead and reload_left <= 0.0 and cast_time < 0.0 and plate_time < 0.0
+	if want and w.has("pull") and cooldown > 0.0 and since_shot < 2.0:
+		want = false      # il faut manœuvrer la culasse entre deux tirs
+	var goal: float = float(w["scope"]) if want else FOV
+	camera.fov = lerpf(camera.fov, goal, minf(1.0, delta * 14.0)) if absf(camera.fov - goal) > 0.05 else goal
+	var through := camera.fov < 33.0
+	if through != scoped:
+		scoped = through
+		holder.visible = not scoped
+		camera.set_cull_mask_value(11, not scoped)   # pas d'étiquettes d'objets géantes dans la lunette
+		if hud:
+			hud.call("set_scope", scoped)
+	# Petit tremblement ; Maj retient le souffle pendant trois secondes
+	var shake := Vector2.ZERO
+	if scoped:
+		aim_clock += delta
+		var holding: bool = Input.is_action_pressed("sprint") and breath > 0.0
+		breath = maxf(0.0, breath - delta) if holding else minf(BREATH, breath + delta * 0.6)
+		if not holding:
+			shake = Vector2(sin(aim_clock * 0.9), sin(aim_clock * 1.3)) * 0.0025
+	else:
+		breath = minf(BREATH, breath + delta * 0.6)
+	var next := sway.lerp(shake, minf(1.0, delta * 6.0))
+	if next != sway:
+		rotate_y(next.x - sway.x)
+		camera.rotation.x = clampf(camera.rotation.x + next.y - sway.y, -1.5, 1.5)
+		sway = next
+
+
 func _physics_process(delta: float) -> void:
+	_update_aim(delta)
 	if dead or frozen:
 		return
 
@@ -923,7 +1015,7 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	# Courir vide l'endurance ; à zéro, il faut reprendre son souffle
-	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted
+	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted and not scoped
 	if sprinting:
 		stamina = maxf(0.0, stamina - 16.0 * delta)
 		if stamina <= 0.0:
@@ -938,6 +1030,8 @@ func _physics_process(delta: float) -> void:
 	if has_weapon:
 		# Les pièces lourdes et le tambour ralentissent un peu
 		speed *= float(weapons[current]["move"]) * float(weapons[current]["mag_move"])
+	if scoped:
+		speed *= 0.4
 	if plate_time >= 0.0:
 		speed *= 0.6   # on marche moins vite en mettant une plaque
 	if dir != Vector3.ZERO:
@@ -976,7 +1070,11 @@ func _update_weapon(delta: float) -> void:
 	# Fin du rechargement
 	if reload_left > 0.0:
 		reload_left -= delta
-		if reload_left <= 0.0:
+		if shell_step != "" and Input.is_action_just_pressed("shoot"):
+			shell_stop = true
+		if reload_left <= 0.0 and shell_step != "":
+			_next_shell(w)
+		elif reload_left <= 0.0:
 			# On échange le chargeur : celui qu'on retire reste en stock avec ses balles
 			var best := _best_mag(w)
 			if best >= 0:
@@ -1001,9 +1099,10 @@ func _update_weapon(delta: float) -> void:
 	if Input.is_action_just_pressed("skin"):
 		_next_skin(w)
 
-	# Magie : boule de feu (clic droit) et soin (Q)
+	# Magie : boule de feu (clic droit, ou V quand le clic droit sert à viser) et soin (Q)
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if captured and Input.is_action_just_pressed("spell_fire") and mana >= FIREBALL_COST:
+	var fire_key: bool = Input.is_action_just_pressed("spell_fire_alt") or (Input.is_action_just_pressed("spell_fire") and not w.has("scope"))
+	if captured and fire_key and mana >= FIREBALL_COST:
 		if _start_cast("fire"):
 			mana -= FIREBALL_COST
 	# Sort d'eau : redonne toute l'énergie (endurance) pour courir
@@ -1079,6 +1178,13 @@ func _start_reload(w: Dictionary) -> void:
 		return
 	if reload_left > 0.0 or int(w["ammo"]) >= int(w["mag"]) or _best_mag(w) < 0:
 		return
+	if w.has("tube"):
+		shell_stop = false
+		_shell_anim(w, "debut")
+		if _in_combat():
+			get_tree().create_timer(0.5).timeout.connect(_war_cry)
+		_refresh_hud()
+		return
 	var time := float(w["reload"])
 	reload_left = time
 	cycle_left = 0.0
@@ -1094,6 +1200,34 @@ func _start_reload(w: Dictionary) -> void:
 	_play_later("mag", time * 0.25)
 	_play_later("mag", time * 0.6)
 	_play_later("bolt", time * 0.88)
+	_refresh_hud()
+
+
+func _shell_anim(w: Dictionary, step: String) -> void:
+	var anim := w["anim"] as AnimationPlayer
+	shell_step = step
+	anim.stop()
+	anim.play("recharge_" + step)
+	reload_left = anim.get_animation("recharge_" + step).length
+
+
+func _next_shell(w: Dictionary) -> void:
+	# Fusil à pompe : une cartouche à la fois, et on peut s'arrêter pour tirer
+	if shell_step == "cartouche":
+		var box := _best_mag(w)
+		if box >= 0:
+			(w["mags"] as Array)[box] = int((w["mags"] as Array)[box]) - 1
+			w["ammo"] = int(w["ammo"]) + 1
+	if shell_step == "fin" or (shell_stop and int(w["ammo"]) > 0):
+		shell_step = ""
+		reload_left = 0.0
+	elif int(w["ammo"]) < int(w["mag"]) and _best_mag(w) >= 0:
+		_shell_anim(w, "cartouche")
+		_play_later("mag", 0.35)
+	else:
+		_shell_anim(w, "fin")
+		_play_later("bolt", 0.35)
+		_play_later("bolt", 0.55)
 	_refresh_hud()
 
 
@@ -1126,6 +1260,9 @@ func _fire(w: Dictionary) -> void:
 		flash_mesh.visible = false
 		flash_time = 0.0
 
+	# La balle part là où on visait, avant que le recul relève la vue
+	var cam_basis := camera.global_transform.basis
+
 	# Recul : la caméra monte, et dévie un peu sur le côté
 	var up := float(w["recoil"])
 	camera.rotation.x = clampf(camera.rotation.x + up, -1.5, 1.5)
@@ -1142,14 +1279,29 @@ func _fire(w: Dictionary) -> void:
 	elif bool(w["shell"]):
 		_eject_shell()
 
+	for delay in (w.get("after", []) as Array):
+		_play_later("bolt", float(delay))
+
 	# Raycast depuis le centre de l'écran, avec une petite dispersion
-	var cam_basis := camera.global_transform.basis
 	var spread := float(w["spread"])
 	# Premier tir (après une pause) ou rafale : la détente change la dispersion
 	spread *= float(w["first"]) if since_shot > 0.4 else float(w["burst"])
 	since_shot = 0.0
 	if Vector2(velocity.x, velocity.z).length() > 1.0:
-		spread *= 2.0
+		spread *= 1.25 if w.has("pellets") else 2.0
+	if scoped:
+		spread = 0.0
+	var touched := false
+	for pellet in range(int(w.get("pellets", 1))):
+		touched = _shoot_ray(w, cam_basis, spread, muzzle, color) or touched
+	if touched and hud:
+		hud.call("show_hit")
+	_refresh_hud()
+
+
+func _shoot_ray(w: Dictionary, cam_basis: Basis, spread: float, muzzle: Vector3, color: Color) -> bool:
+	# Une balle, ou un plomb du fusil à pompe. Renvoie vrai si on a touché quelqu'un.
+	var touched := false
 	var forward := (-cam_basis.z + cam_basis.x * rng.randf_range(-spread, spread) + cam_basis.y * rng.randf_range(-spread, spread)).normalized()
 	var from := camera.global_position
 	var end_pos := from + forward * float(w["range"])
@@ -1161,11 +1313,10 @@ func _fire(w: Dictionary) -> void:
 		var col: Object = hit["collider"]
 		if col != null and col.has_method("take_damage") and not (col as Node).is_in_group("allies"):
 			col.call("take_damage", int(round(float(w["damage"]))), end_pos)
-			if hud:
-				hud.call("show_hit")
+			touched = true
 		_spawn_impact(end_pos, color)
 	_spawn_tracer(holder.to_global(muzzle), end_pos, color)
-	_refresh_hud()
+	return touched
 
 
 func _eject_shell() -> void:
@@ -1575,7 +1726,7 @@ func _refresh_hud() -> void:
 			else:
 				empty += 1
 		weapons[current]["reserve"] = total
-		extra += "\nChargeurs : %d pleins · %d entamés · %d vides" % [full, part, empty]
+		extra += "\n%s : %d pleins · %d entamés · %d vides" % ["Étuis de cartouches" if weapons[current].has("tube") else "Chargeurs", full, part, empty]
 		hud.call("update_status", health, mana, weapons[current], reload_left > 0.0, extra)
 	else:
 		hud.call("update_status", health, mana, {}, false, "")

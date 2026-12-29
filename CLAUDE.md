@@ -21,7 +21,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 
 ## Règles du jeu décidées par Alex
 
-- **Trois magies** : feu = attaquer (clic droit) ; eau = énergie, redonne l'endurance pour courir (Q) ; cœur = santé (F). Le cœur ne marche que dans un lieu sûr (aucun ennemi à moins de 20 m, aucun coup reçu depuis 5 s), dure 30 secondes et remet la santé et la magie au plein. Il s'interrompt si le danger revient.
+- **Trois magies** : feu = attaquer (clic droit, ou V avec une arme à lunette) ; eau = énergie, redonne l'endurance pour courir (Q) ; cœur = santé (F). Le cœur ne marche que dans un lieu sûr (aucun ennemi à moins de 20 m, aucun coup reçu depuis 5 s), dure 30 secondes et remet la santé et la magie au plein. Il s'interrompt si le danger revient.
 - **Armure** (demandée par Alex, `player.gd`) : un gilet à 3 couches. X glisse une plaque (1,5 s, 50 points chacune, ajoutés à 1,25 s quand la plaque est dans la veste) ; X gardé enfoncé les met à la suite. L'armure prend les coups avant la santé. 5 plaques de rechange au maximum (`references/armure/`) ; 3 au départ, puis sur les soldats (35 %, toujours sur l'élite), dans les coffres et au magasin (rayon PROTECTION). Modèles de l'autre Claude dans `assets/objets/` : `armure_fps.glb` (mains, animation `poser_plaque`), `plaque_armure.glb` (au sol), `icone_plaque_armure.png` (écran). Test : `tests/armure.gd`.
 - **Endurance** : courir la vide ; à zéro on est à bout de souffle.
 - **Pièces d'arme à trouver** sur la carte, montées sur l'arme en main (E) : viseur (précision), poignée (moins de recul), chargeur long (plus de munitions), silencieux (tir étouffé, sans flamme). Une seule pièce de chaque sorte par arme.
@@ -73,6 +73,8 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - Accessoires (`accessoires_armes.glb`) posés sur `attache_viseur`, `attache_poignee`, `attache_silencieux`. Pièces d'élite (`ameliorations_elite.glb`) : voir `attach_elite` dans `player.gd`.
 - **Armes de poing** (touches 5 et 6) : Pistolet Boréal 9 mm (2027, 15 balles, au poste de contrôle de Sainte-Aurore) et Revolver Vieux-Nord (1960, 6 coups, au magasin général d'Anse-Dorée). Un tir par clic. `missing` = pièces absentes (pas de crosse sur le pistolet, chargeurs court et tambour impossibles sur les deux) ; le revolver refuse le chargeur long.
 - **Camouflages** : `camo_<foret|neige|orange_lexos>_<metal|pistolet|revolver>.jpg` (copies allégées des .png), posés par `_apply_skin`. Neige et orange se trouvent dans les villages.
+- **Armes longues** (touches 7 et 8) : Fusil à pompe Bûcheron (1970, 8 plombs, caserne de Val-Lunaire) et Fusil de précision Harfang (2027, caserne de Mont-Corbeau). Tous deux aussi au magasin. Le fusil à pompe se recharge cartouche par cartouche (`shell_step`, `_next_shell`) ; un clic coupe la recharge pour tirer. Son animation `tir` contient déjà la manœuvre et la douille (`shell` = false).
+- **Lunette** (`_update_aim` dans `player.gd`, image `assets/lunette/`) : clic droit tenu, seulement si l'arme a `scope` (angle de vue : 12 pour le fusil de précision, 25 pour la lunette d'élite sur n'importe quelle arme). Maj : retenir son souffle 3 s. Avec une arme à lunette, la boule de feu est sur V. Test : `tests/longues.gd`.
 - La carabine, le fusil d'assaut et le fusil à impulsion sont encore construits par code. Pas encore branchés pour le joueur : mitraillette bois, pliante 1940, perforée 1950, `mains_magie_fps.glb`.
 - `tests/poing.gd` : images et règles des armes de poing.
 - `tests/arme3d.gd` enregistre des images de l'arme 3D ; `tests/inspecte.gd` affiche les noeuds et animations d'un .glb.
@@ -91,7 +93,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - Où les trouver : bleu sur les soldats ordinaires (15 %), rouge sur les soldats d'élite (40 %), or dans un coffre sur quatre.
 - Chargeurs : court (20), normal (30), tambour (50, donné par la pièce « chargeur »). Les autres armes gardent les mêmes proportions selon leur chargeur d'origine.
 - **Démonter les armes** (demandé par Alex) : R à l'établi met l'arme en morceaux ou la remonte (`take_apart`, places dans `APART`). Un morceau changé se détache puis se remet. Viseur, poignée et silencieux s'enlèvent (A), vont en réserve (`acc_stock` dans `player.gd`, sauvegardé) et se montent sur une autre arme (D). Les améliorations d'élite restent fixées. Test : `tests/demonte.gd`.
-- Il n'y a pas encore de visée dans le jeu : « vitesse de visée » et « marche en visant » changent la vitesse de marche.
+- La visée n'existe que dans une lunette : « vitesse de visée » et « marche en visant » changent la vitesse de marche.
 - Lancer plusieurs tests en même temps : donner à chacun son propre dossier `APPDATA`, sinon ils partagent `sauvegarde_test.json`.
 
 ## Organisation

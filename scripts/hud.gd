@@ -27,6 +27,8 @@ var message_time: float = 0.0
 var damage_rect: ColorRect
 var hit_time: float = 0.0
 var damage_alpha: float = 0.0
+var scope_view: TextureRect
+var cross_parts: Array = []      # la croix du viseur, cachée dans la lunette
 
 
 func _ready() -> void:
@@ -42,9 +44,18 @@ func _ready() -> void:
 	root.add_child(damage_rect)
 	damage_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# La lunette, en plein écran (image de l'autre Claude), sous les autres textes
+	scope_view = TextureRect.new()
+	scope_view.texture = load("res://assets/lunette/lunette.png")
+	scope_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scope_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	scope_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scope_view.visible = false
+	root.add_child(scope_view)
+	scope_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	# Viseur
-	_cross(root, Vector2(14, 2))
-	_cross(root, Vector2(2, 14))
+	cross_parts = [_cross(root, Vector2(14, 2)), _cross(root, Vector2(2, 14))]
 
 	hit_marker = _label(root, "X", 22)
 	hit_marker.add_theme_color_override("font_color", Color(1, 0.25, 0.2))
@@ -153,19 +164,26 @@ func _ready() -> void:
 	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
 
 	# Aide (haut droite)
-	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 6 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nX plaque d'armure · L livre du camp de survie (la nuit) · M carte · Échap souris", 14)
+	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 8 armes · C peinture\nClic droit feu, ou viser (lunette) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nX plaque d'armure · L livre du camp de survie (la nuit) · M carte · Échap souris", 14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
 
 
-func _cross(parent: Control, size: Vector2) -> void:
+func set_scope(on: bool) -> void:
+	scope_view.visible = on
+	for c in cross_parts:
+		(c as Control).visible = not on
+
+
+func _cross(parent: Control, size: Vector2) -> Control:
 	var r := ColorRect.new()
 	r.color = Color(1, 1, 1, 0.9)
 	r.custom_minimum_size = size
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(r)
 	r.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	return r
 
 
 func _bar(parent: Control, color: Color, height: float) -> ProgressBar:

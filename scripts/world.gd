@@ -70,6 +70,7 @@ var shop_spots: Array[Vector3] = []       # un par village : devant le comptoir 
 var hospital_beds: Array[Node3D] = []    # lits où le joueur peut se coucher (hôpital du Camp 54)
 var rifle_mesh: ArrayMesh                 # carabine du mur des armureries (fabriquée une seule fois)
 var scope_mesh: ArrayMesh
+var long_spots: Array[Vector3] = []       # fusil à pompe (caserne de Val-Lunaire), fusil de précision (caserne de Mont-Corbeau)
 var handgun_spots: Array[Vector3] = []    # pistolet (poste de contrôle), revolver (magasin général)
 
 
@@ -886,6 +887,8 @@ func _village(index: int) -> void:
 		handgun_spots.append(c + Vector3(6, 1.15, 61))      # pistolet : derrière les sacs de sable du poste de contrôle
 	elif index == 6:
 		handgun_spots.append(a_pos + Vector3(2, 1.15, 6))   # revolver : devant le magasin général
+	if index == 2 or index == 5:
+		long_spots.append(b_pos + Vector3(0, 1.15, -7.5))   # devant les portes de la caserne
 	if index == 1:
 		weapon_spots.append(a_pos + Vector3(2, 1.15, 2))     # fusil d'assaut : sous la marquise de la station
 	elif index == 3:
