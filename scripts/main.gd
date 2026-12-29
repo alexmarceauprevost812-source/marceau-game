@@ -15,7 +15,16 @@ const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const MapScript := preload("res://scripts/map_view.gd")
 const EtabliScript := preload("res://scripts/etabli.gd")
+const MagasinScript := preload("res://scripts/magasin.gd")
 const MAX_ENEMIES := 6
+
+# --- MODE DÉMO : mettre false pour revenir aux vraies journées de 2 heures
+const DEMO := true
+const DAY_DEMO := 600.0           # 10 minutes réelles
+const DAY_FULL := 7200.0          # 2 heures réelles
+
+# --- Ferraille : l'argent des magasins (tous les gains sont ici)
+const GAIN := {"infecte": 2, "soldat": 5, "elite": 15, "survivant": 20, "camp": 60, "village": 120}
 var player: CharacterBody3D
 var hud: CanvasLayer
 var score: int = 0
@@ -38,7 +47,7 @@ const MOON_POS := Vector3(-40, 90, -160)
 
 var day: int = 1
 var clock: float = 0.0            # secondes écoulées dans la journée
-var day_length: float = 7200.0    # durée du jour en secondes : 2 heures réelles = 12 heures du jeu (6 h à 18 h)
+var day_length: float = DAY_DEMO if DEMO else DAY_FULL    # durée du jour en secondes, pour 12 heures du jeu (6 h à 18 h)
 var summary_time: float = 8.0     # durée du résumé sous la lune
 var night_announced: bool = false
 var resting: bool = false         # vrai pendant le camp de survie
@@ -73,6 +82,11 @@ var discovered: Array[int] = [0]     # numéros des lieux découverts (0 = Camp 
 var taken: Array[int] = []           # numéros des objets déjà ramassés
 var next_pickup_id: int = 0
 var won: bool = false
+var ferraille: int = 0
+var village_state: Array[int] = []   # par village : 0 = ennemi, 1 = combat en cours, 2 = repris (base)
+var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 = jamais attaqué)
+var here_village: int = -1           # village où se trouve le joueur
+var magasin: Control
 var map_view: Control
 var etabli: Control
 var near_bench: bool = false
@@ -115,6 +129,9 @@ func _ready() -> void:
 	for i in range((world.get("alarms") as Array).size()):
 		alarm_state.append(0)
 		alarm_wait.append(0.0)
+	for i in range((world.get("VILLAGES") as Array).size()):
+		village_state.append(0)
+		village_left.append(-1)
 	_apply_loaded_world()
 
 	hud = HudScript.new()
@@ -145,6 +162,12 @@ func _ready() -> void:
 	hud.add_child(etabli)
 	etabli.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	etabli.visible = false
+	magasin = MagasinScript.new()
+	magasin.set("game", self)
+	magasin.set("player", player)
+	hud.add_child(magasin)
+	magasin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	magasin.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
 		hud.call("show_message", "La sirène hurle... Prends l'arme dans la caisse.")
@@ -533,6 +556,8 @@ func _physics_process(delta: float) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 		get_tree().reload_current_scene()
 		return
+	if magasin.visible:
+		return
 	if Input.is_action_just_pressed("book"):
 		open_book()
 	if Input.is_action_just_pressed("workbench") and not etabli.visible and float(etabli.get("cooldown")) <= 0.0:
@@ -540,6 +565,11 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("map"):
 		map_view.visible = not map_view.visible
 		map_view.queue_redraw()
+	if shop_near():
+		hud.call("set_hint", "E : magasin   ·   T : établi")
+		if Input.is_action_just_pressed("interact") and not etabli.visible and float(magasin.get("cooldown")) <= 0.0:
+			magasin.call("open")
+		return
 	# Cherche l'arme à ramasser la plus proche
 	var nearest := -1
 	var best := 2.6
@@ -679,7 +709,7 @@ func _on_weapon_taken(_index: int) -> void:
 		var tw := create_tween()
 		tw.tween_property(siren, "volume_db", -50.0, 5.0)
 		tw.tween_callback(siren.stop)
-	hud.call("show_message", "Trouve tous les survivants du pays et détruis les camps ennemis. M : la carte.")
+	hud.call("show_message", "Reprends le pays, village par village : élimine les ennemis et sauve les survivants. M : la carte.")
 	_fill_enemies()
 	_restore_after_start()
 
@@ -700,6 +730,7 @@ func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite:
 	e.position = pos
 	e.add_to_group("enemies")
 	add_child(e)
+	e.connect("died", _gain.bind("elite" if is_elite else ("soldat" if is_soldier else "infecte")))
 	if is_soldier:
 		e.connect("died", _on_soldier_down.bind(e, is_elite))
 	return e
@@ -729,6 +760,10 @@ func _free_spot(center: Vector3, min_dist: float, max_dist: float) -> Vector3:
 func _spawn_enemy() -> void:
 	# Les ennemis qui rôdent arrivent de tous les côtés, autour du joueur
 	var pos := _free_spot(player.global_position, 30.0, 70.0)
+	for attempt in range(6):
+		if not _in_base(pos):
+			break
+		pos = _free_spot(player.global_position, 45.0, 85.0)
 	# De plus en plus de soldats au fil des jours
 	# Aucun soldat le jour 1 : ils arrivent au jour 2
 	var e := _make_enemy(pos, day >= 2 and rng.randf() < minf(0.5, 0.15 + day * 0.05), player)
@@ -743,6 +778,9 @@ func _enemy_target() -> int:
 		count = 1 + int(clampf(clock / day_length, 0.0, 1.0) * 5.0)
 	if clock >= day_length:
 		count += 3
+	# Un village repris est une base : plus personne n'y rôde
+	if is_instance_valid(player) and _in_base(player.global_position):
+		return 0
 	# Les villages attirent plus d'ennemis, et de plus en plus chaque jour
 	if is_instance_valid(player) and String(world.call("village_at", player.global_position)) != "":
 		count += 2 + day
@@ -819,7 +857,116 @@ func _on_camp_soldier_died(i: int) -> void:
 		world.call("camp_cleared", i)
 		hud.call("show_message", "Camp ennemi détruit ! Le drapeau du pays flotte de nouveau.")
 		_add_xp(150)
+		_gain("camp")
 		_refresh_goals()
+
+
+# ---------------------------------------------------------------- villages repris, bases et ferraille
+
+func _gain(what: String) -> void:
+	ferraille += int(GAIN[what])
+	_refresh_campaign()
+
+
+func _in_base(p: Vector3) -> bool:
+	var i := int(world.call("village_index_at", p, 0.0))
+	return i >= 0 and i < village_state.size() and village_state[i] == 2
+
+
+func village_survivors_left(i: int) -> int:
+	# Les trois premiers survivants de la liste sont ceux du village 0, les trois suivants ceux du village 1...
+	var left := 0
+	for k in range(3):
+		if site_state[i * 3 + k] != 2:
+			left += 1
+	return left
+
+
+func village_state_named(title: String) -> int:
+	var villages: Array = world.get("VILLAGES")
+	for i in range(villages.size()):
+		if String(villages[i]["name"]) == title:
+			return village_state[i]
+	return 0
+
+
+func freed_count() -> int:
+	return village_state.count(2)
+
+
+func _check_villages(here: Vector3) -> void:
+	here_village = int(world.call("village_index_at", here, 15.0))
+	for i in range(village_state.size()):
+		if village_state[i] == 1:
+			var c: Vector3 = (world.get("VILLAGES") as Array)[i]["center"]
+			if c.distance_to(here) > 170.0:
+				# On est reparti : le reste de la garnison attend notre retour
+				village_state[i] = 0
+				for e in get_tree().get_nodes_in_group("enemies"):
+					if int((e as Node).get_meta("village", -1)) == i:
+						(e as Node).remove_from_group("enemies")
+						(e as Node).queue_free()
+				_refresh_goals()
+			else:
+				_try_free_village(i)
+	if here_village >= 0 and village_state[here_village] == 0 and not resting:
+		_activate_village(here_village)
+
+
+func _activate_village(i: int) -> void:
+	# La garnison du village. Le jour 1, seulement quelques infectés ; ensuite des soldats aussi.
+	village_state[i] = 1
+	if village_left[i] < 0:
+		village_left[i] = 4 if day == 1 else mini(5 + day, 12)
+	var village: Dictionary = (world.get("VILLAGES") as Array)[i]
+	for k in range(village_left[i]):
+		var e := _make_enemy(_free_spot(village["center"], 12.0, 45.0), day >= 2 and k % 2 == 0, player)
+		e.set_meta("camp", -4)
+		e.set_meta("village", i)
+		e.connect("died", _on_garrison_died.bind(i))
+	hud.call("show_message", "%s est aux mains de l'ennemi.\nPour le reprendre : %d ennemis à éliminer, %d survivants à sauver." % [village["name"], village_left[i], village_survivors_left(i)])
+	_refresh_goals()
+
+
+func _on_garrison_died(i: int) -> void:
+	_add_score()
+	village_left[i] = maxi(0, village_left[i] - 1)
+	if village_left[i] == 0 and village_survivors_left(i) > 0:
+		hud.call("show_message", "La garnison est éliminée. Reste à sauver : %d survivants." % village_survivors_left(i))
+	_refresh_goals()
+	_try_free_village(i)
+
+
+func _try_free_village(i: int) -> void:
+	if village_state[i] != 1 or village_left[i] != 0 or village_survivors_left(i) > 0:
+		return
+	village_state[i] = 2
+	world.call("village_freed", i)
+	_gain("village")
+	_add_xp(200)
+	_refresh_goals()
+	if not won:
+		hud.call("show_message", "%s EST LIBRE !\nLe village devient une base : magasin et établi près du drapeau." % String((world.get("VILLAGES") as Array)[i]["name"]).to_upper())
+
+
+func shop_near() -> bool:
+	var spots: Array = world.get("shop_spots")
+	for i in range(spots.size()):
+		if village_state[i] == 2 and (spots[i] as Vector3).distance_to(player.global_position) < 3.2:
+			return true
+	return false
+
+
+func buy_weapon(index: int) -> void:
+	player.call("give_weapon", index)
+	_remove_weapon_pickups(index)
+
+
+func _remove_weapon_pickups(index: int) -> void:
+	for i in range(pickups.size() - 1, -1, -1):
+		if int(pickups[i]["index"]) == index:
+			(pickups[i]["node"] as Node3D).queue_free()
+			pickups.remove_at(i)
 
 
 # ---------------------------------------------------------------- alarmes et renforts d'élite
@@ -857,7 +1004,7 @@ func _check_alarms(here: Vector3) -> void:
 				_sound_alarm(i)   # personne ne l'a arrêté à temps
 			continue
 		var c: Vector3 = villages[i]["center"]
-		if alarm_state[i] != 0 or day < 2 or resting or absf(here.x - c.x) > 55.0 or absf(here.z - c.z) > 58.0:
+		if village_state[i] == 2 or alarm_state[i] != 0 or day < 2 or resting or absf(here.x - c.x) > 55.0 or absf(here.z - c.z) > 58.0:
 			continue
 		alarm_state[i] = 1
 		alarm_wait[i] = 40.0
@@ -955,12 +1102,12 @@ func bench_near() -> bool:
 	for b in (world.get("cabin_benches") as Array):
 		if (b as Vector3).distance_to(player.global_position) < 3.2:
 			return true
-	return false
+	return shop_near()
 
 
 func open_bench() -> void:
 	if not bench_near():
-		hud.call("show_message", "Il faut être devant un établi, dans un chalet de chasse.")
+		hud.call("show_message", "Il faut être devant un établi : dans un chalet de chasse ou dans une base.")
 	elif not bool(player.get("has_weapon")):
 		hud.call("show_message", "Il te faut d'abord une arme.")
 	else:
@@ -996,10 +1143,13 @@ func cleared_count() -> int:
 
 
 func _refresh_goals() -> void:
-	hud.call("set_saved", "Survivants trouvés : %d / %d\nCamps ennemis détruits : %d / %d\nLieux découverts : %d / %d" % [found_count(), site_state.size(), cleared_count(), camp_state.size(), discovered.size(), (world.get("places") as Array).size()])
-	if not won and site_state.size() > 0 and found_count() == site_state.size() and cleared_count() == camp_state.size():
+	var goals := "Villages repris : %d / %d\n" % [freed_count(), village_state.size()]
+	if here_village >= 0 and village_state[here_village] == 1:
+		goals += "%s : reste %d ennemis, %d survivants\n" % [(world.get("VILLAGES") as Array)[here_village]["name"], village_left[here_village], village_survivors_left(here_village)]
+	hud.call("set_saved", goals + "Survivants trouvés : %d / %d\nCamps ennemis détruits : %d / %d\nLieux découverts : %d / %d" % [found_count(), site_state.size(), cleared_count(), camp_state.size(), discovered.size(), (world.get("places") as Array).size()])
+	if not won and village_state.size() > 0 and freed_count() == village_state.size():
 		won = true
-		hud.call("show_summary", "LE PAYS EST LIBRE\n\nTu as trouvé tous les survivants\net détruit tous les camps ennemis.\n\nBravo, soldat.")
+		hud.call("show_summary", "LE PAYS EST LIBRE\n\nTous les villages sont repris.\n\nPour notre pays, pour nos frères.\nBravo, soldat.")
 		get_tree().create_timer(12.0).timeout.connect(func() -> void: hud.call("hide_summary"))
 
 
@@ -1015,6 +1165,7 @@ func _on_ally_role(role: String, ally: CharacterBody3D) -> void:
 	if ally.has_meta("site"):
 		site_state[int(ally.get_meta("site"))] = 2
 	_add_xp(50)
+	_gain("survivant")
 	_refresh_goals()
 	match role:
 		"equipe":
@@ -1140,8 +1291,8 @@ func _refresh_campaign() -> void:
 		phase = "Après-midi"
 	elif t < 1.0:
 		phase = "Soir"
-	hud.call("set_day", "Jour %d  ·  %s  ·  %s  ·  Niveau %d" % [day, game_time(), phase, level()])
-	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d" % [refugees, builders, guards, team])
+	hud.call("set_day", "Jour %d  ·  %s  ·  %s  ·  Niveau %d%s" % [day, game_time(), phase, level(), "  ·  DÉMO" if DEMO else ""])
+	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d   ·   Ferraille : %d" % [refugees, builders, guards, team, ferraille])
 	if camp_sign:
 		camp_sign.text = "CAMP 54"
 
@@ -1219,7 +1370,7 @@ func _every_second() -> void:
 			site_state[i] = 0
 	var at_bench := bench_near()
 	if at_bench and not near_bench:
-		hud.call("show_message", "Établi : appuie sur T pour monter ton arme pièce par pièce.")
+		hud.call("show_message", "Base : E pour le magasin, T pour l'établi." if shop_near() else "Établi : appuie sur T pour monter ton arme pièce par pièce.")
 	near_bench = at_bench
 	_check_alarms(here)
 	# Les camps ennemis
@@ -1238,6 +1389,7 @@ func _every_second() -> void:
 			hud.call("show_message", "Lieu découvert : %s" % places[i]["name"])
 			_add_xp(20)
 			_refresh_goals()
+	_check_villages(here)
 	# Boussole : vers où on regarde, et où est le Camp 54
 	var names := ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"]
 	var facing := -player.global_transform.basis.z
@@ -1354,6 +1506,7 @@ func _day_summary(filled: int) -> String:
 		"Ton niveau : %d" % level(),
 		"",
 		"Survivants sauvés aujourd'hui : %d   (en tout %d / %d)" % [today_saved, found_count(), site_state.size()],
+		"Villages repris : %d / %d   ·   Ferraille : %d" % [freed_count(), village_state.size(), ferraille],
 		"Camps ennemis détruits : %d / %d" % [cleared_count(), camp_state.size()],
 		"Infectés éliminés aujourd'hui : %d" % today_kills,
 		"",
@@ -1373,7 +1526,7 @@ func save_game(next_day: int) -> void:
 		"refugees": refugees, "builders": builders, "guards": guards, "team": team,
 		"xp": xp, "skins": player.get("unlocked_skins"),
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
-		"sites": site_state, "camps": camp_state, "discovered": discovered, "taken": taken,
+		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"),
 	}
@@ -1395,6 +1548,12 @@ func _apply_loaded_world() -> void:
 		if int(camps[i]) == 2:
 			camp_state[i] = 2
 			world.call("camp_cleared", i)
+	var freed: Array = loaded.get("villages", [])
+	for i in range(mini(freed.size(), village_state.size())):
+		if int(freed[i]) == 2:
+			village_state[i] = 2
+			world.call("village_freed", i)
+	won = freed_count() == village_state.size()   # déjà gagné : on ne le redit pas à chaque reprise
 	discovered.clear()
 	for n in (loaded.get("discovered", [0]) as Array):
 		discovered.append(int(n))
@@ -1441,6 +1600,7 @@ func _load_game() -> void:
 	guards = int(loaded.get("guards", 0))
 	team = int(loaded.get("team", 0))
 	xp = int(loaded.get("xp", 0))
+	ferraille = int(loaded.get("ferraille", 0))
 
 
 func _restore_after_start() -> void:
@@ -1469,9 +1629,6 @@ func _restore_after_start() -> void:
 		player.call("restore_weapon", index, state)
 		for kind in (loaded.get("elite_mods", {}) as Dictionary).get(str(index), []):
 			_apply_elite(index, String(kind))
-		for i in range(pickups.size() - 1, -1, -1):
-			if int(pickups[i]["index"]) == index:
-				(pickups[i]["node"] as Node3D).queue_free()
-				pickups.remove_at(i)
+		_remove_weapon_pickups(index)
 	for i in range(team):
 		_spawn_member("equipe", player.global_position + Vector3(1.5 + i, 0.2, -1.5))

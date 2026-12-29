@@ -8,7 +8,7 @@ func _initialize() -> void:
 	for i in range(30):
 		await physics_frame
 	main.call("_on_weapon_taken", 0)
-	main.set("clock", 2550.0)
+	main.set("clock", float(main.get("day_length")) * 0.354)
 	var player: Node3D = main.get("player")
 	player.global_position = Vector3(0, 1, -60)
 	for i in range(70):

@@ -54,6 +54,8 @@ func _draw() -> void:
 		var color: Color = colors.get(kind, Color.WHITE)
 		if kind == "camp" and number < camp_state.size() and int(camp_state[number]) == 2:
 			color = Color(0.3, 0.5, 1.0)
+		if kind == "village" and int(game.call("village_state_named", String(place["name"]))) == 2:
+			color = Color(0.3, 0.5, 1.0)
 		if kind == "village" or kind == "camp54":
 			draw_rect(Rect2(at - Vector2(5, 5), Vector2(10, 10)), color)
 			draw_string(font, at + Vector2(9, 5), String(place["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color)
@@ -72,11 +74,12 @@ func _draw() -> void:
 	var x := origin.x + 1120.0 * scale_px + 24.0
 	var lines := [
 		["CARTE DU PAYS", Color(1, 1, 1)], ["Le nord est en haut", Color(0.7, 0.7, 0.7)], ["", Color.WHITE],
+		["Villages repris : %d / %d" % [int(game.call("freed_count")), (game.get("village_state") as Array).size()], Color(1.0, 0.9, 0.4)],
 		["Survivants trouvés : %d / %d" % [int(game.call("found_count")), (game.get("site_state") as Array).size()], Color(0.4, 0.8, 1.0)],
 		["Camps détruits : %d / %d" % [int(game.call("cleared_count")), camp_state.size()], Color(1.0, 0.4, 0.3)],
 		["Lieux découverts : %d / %d" % [discovered.size(), places.size()], Color(1.0, 0.9, 0.4)],
 		["", Color.WHITE],
-		["■ Village", colors["village"]], ["● Chalet de chasse", colors["chalet"]], ["● Coffre", colors["coffre"]],
+		["■ Village ennemi", colors["village"]], ["■ Village repris (base, magasin)", Color(0.3, 0.5, 1.0)], ["● Chalet de chasse", colors["chalet"]], ["● Coffre", colors["coffre"]],
 		["● Camp ennemi", colors["camp"]], ["● Camp libéré", Color(0.3, 0.5, 1.0)], ["● Repère", colors["repere"]], ["● Lac", colors["lac"]],
 		["▲ Toi", Color(1, 1, 1)], ["", Color.WHITE], ["M : fermer la carte", Color(0.7, 0.7, 0.7)],
 	]

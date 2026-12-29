@@ -62,6 +62,8 @@ var item_spots: Array[Vector3] = []       # objets dans les villages
 var cabin_benches: Array[Vector3] = []    # établis des chalets (outils pour les armes)
 var cabin_yards: Array[Vector3] = []      # dehors, près des cordes de bois
 var weapon_spots: Array[Vector3] = []     # carabine (chalet), fusil d'assaut, fusil à impulsion
+var village_flags: Array[MeshInstance3D] = []   # un par village : rouge = ennemi, bleu = repris
+var shop_spots: Array[Vector3] = []       # un par village : devant le comptoir du magasin
 var handgun_spots: Array[Vector3] = []    # pistolet (poste de contrôle), revolver (magasin général)
 
 
@@ -222,6 +224,57 @@ func village_at(p: Vector3) -> String:
 		if absf(p.x - c.x) < 60.0 and absf(p.z - c.z) < 62.0:
 			return String(v["name"])
 	return ""
+
+
+func village_index_at(p: Vector3, margin: float) -> int:
+	for i in range(VILLAGES.size()):
+		var c: Vector3 = VILLAGES[i]["center"]
+		if absf(p.x - c.x) < 60.0 + margin and absf(p.z - c.z) < 62.0 + margin:
+			return i
+	return -1
+
+
+func village_freed(index: int) -> void:
+	# Village repris : drapeau bleu, et un magasin s'installe au coin de la rue
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.4, 1.4, 0.04)
+	bm.material = mat(Color(0.15, 0.35, 0.9), 0.7, 0.0, 1.2)
+	village_flags[index].mesh = bm
+	_shop_stand(VILLAGES[index]["center"] + Vector3(10.0, 0, -5.6))
+
+
+func _shop_stand(pos: Vector3) -> void:
+	# Comptoir sous un auvent, étagère d'armes et marchand (en attendant les modèles 3D)
+	var g := group(pos, 0.0)
+	var wood := mat(Color(0.45, 0.31, 0.18), 0.85)
+	var dark := mat(Color(0.12, 0.12, 0.13), 0.5, 0.6)
+	box(g, Vector3(0, 0.5, 0.5), Vector3(4.0, 1.0, 0.6), wood)
+	box(g, Vector3(0, 1.03, 0.5), Vector3(4.2, 0.06, 0.75), mat(Color(0.6, 0.45, 0.28), 0.7), false)
+	box(g, Vector3(0, 1.3, -1.1), Vector3(4.0, 2.6, 0.1), wood)
+	for sx in [-2.0, 2.0]:
+		var x: float = sx
+		box(g, Vector3(x, 1.35, 0.8), Vector3(0.1, 2.7, 0.1), wood, false)
+	for k in range(7):
+		box(g, Vector3(-1.86 + k * 0.62, 2.75, 0.0), Vector3(0.62, 0.06, 2.5), mat(Color(0.15, 0.35, 0.75) if k % 2 == 0 else Color(0.92, 0.92, 0.9), 0.9), false, Vector3(0.12, 0, 0))
+	sign_text(g, Vector3(0, 2.38, 1.12), "MAGASIN DE LA BASE", 34, Color(1.0, 0.9, 0.5))
+	# Marchandise : armes au mur, caisses de munitions, cannes de peinture
+	for k in range(3):
+		box(g, Vector3(-1.3, 1.25 + k * 0.32, -1.02), Vector3(0.9, 0.07, 0.05), dark, false)
+		box(g, Vector3(-0.98, 1.17 + k * 0.32, -1.02), Vector3(0.09, 0.16, 0.05), dark, false)
+	box(g, Vector3(1.4, 1.17, 0.5), Vector3(0.5, 0.22, 0.35), mat(Color(0.2, 0.3, 0.16), 0.8), false)
+	var paints := [Color(0.72, 0.6, 0.4), Color(0.9, 0.7, 0.15), Color(0.2, 1.0, 0.4), Color(0.95, 0.45, 0.1)]
+	for k in range(4):
+		cyl(g, Vector3(-1.6 + k * 0.16, 1.17, 0.5), 0.05, 0.22, mat(paints[k], 0.5), false)
+	# Le marchand
+	var coat := mat(Color(0.2, 0.28, 0.4), 0.95)
+	var skin := mat(Color(0.8, 0.62, 0.5), 0.8)
+	cyl(g, Vector3(0.3, 0.45, -0.25), 0.17, 0.9, mat(Color(0.2, 0.2, 0.22), 0.95), false)
+	cyl(g, Vector3(0.3, 1.18, -0.25), 0.21, 0.6, coat, false, 0.17)
+	for sx in [-0.25, 0.25]:
+		var ax: float = sx
+		cyl(g, Vector3(0.3 + ax, 1.2, -0.12), 0.055, 0.55, coat, false, -1.0, Vector3(-0.7, 0, 0))
+	cyl(g, Vector3(0.3, 1.63, -0.25), 0.1, 0.24, skin, false)
+	cyl(g, Vector3(0.3, 1.78, -0.25), 0.115, 0.12, mat(Color(0.6, 0.12, 0.1), 0.95), false, 0.08)
 
 
 # ---------------------------------------------------------------- sol, routes, rivière
@@ -617,6 +670,10 @@ func _village(index: int) -> void:
 		survivor_sites.append(c + (q as Vector3))
 	_chest(c + Vector3(25, 0, -26), PI * 0.5)
 	_alarm_post(c + Vector3(-7.4, 0, 2))
+	# Le drapeau du village : rouge tant que l'ennemi le tient
+	cyl(self, c + Vector3(6.6, 3.5, -4.2), 0.06, 7.0, mat(Color(0.7, 0.7, 0.72), 0.4, 0.7))
+	village_flags.append(box(self, c + Vector3(7.85, 6.2, -4.2), Vector3(2.4, 1.4, 0.04), mat(Color(0.8, 0.08, 0.06), 0.7, 0.0, 1.2), false))
+	shop_spots.append(c + Vector3(10.0, 1.0, -3.9))
 	_crate(c + Vector3(5.6, 0, 7), 0.3, "ravitaillement")
 	_crate(c + Vector3(-5.6, 0, -9), -0.2, "munitions")
 	places.append({"name": title, "type": "village", "pos": c})
