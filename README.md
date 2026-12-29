@@ -161,6 +161,12 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 ### Les villageois
 - Même style de personnage que le héros, avec d'autres vêtements. **Livrés** : un homme et une femme, `references/villageois/`.
 
+### Parler aux civils et leur donner une tâche
+- Quand on sauve la vie d'un civil, on pèse **E** pour lui parler.
+- Ensuite on choisit, **avec la souris**, ce qu'il a à faire.
+- Les tâches possibles : se battre avec nous, se mettre à l'abri, bâtir, garder le village, bûcher, piocher, s'occuper de la ferme, tireur d'élite dans une tour, pigeon, chauffeur du camion.
+- **Livré** : les voix des villageois pour ce menu (merci, puis une phrase par tâche), `references/voix/villageois/`.
+
 ### Sauvegarder la partie
 - Alex veut pouvoir sauvegarder sa partie. Aujourd'hui le jeu sauvegarde tout seul à la fin de chaque journée (après le journal, puis après l'atelier) : si on quitte en plein jour, la journée est perdue.
 - À faire par Claude Code : une sauvegarde quand on veut (menu ou touche), et qui reprend là où on était.
