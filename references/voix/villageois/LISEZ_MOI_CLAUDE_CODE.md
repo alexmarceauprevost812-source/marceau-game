@@ -27,10 +27,11 @@ Onze phrases, chacune en voix d'homme (`homme_…`) et en voix de femme (`femme_
 | `pigeon.wav` | Je vais faire le guet, et je reviens t'avertir si je vois des soldats. | le pigeon : il avertit qu'une patrouille s'en vient | nouveau |
 | `camion.wav` | Je prends le camion pour les livraisons. | chauffeur : livrer aux autres villages | nouveau |
 
-## À décider avec Alex
-- Est-ce qu'une tâche se change plus tard (on reparle au villageois avec E) ?
-- Les femmes et les enfants : seulement réfugiés comme aujourd'hui, ou les femmes peuvent prendre toutes les tâches ? (Les enfants restent toujours à l'abri : c'est ce que je propose.)
-- Combien de monde par tâche (ex. un tireur par tour, un chauffeur par camion) ?
+## Réponse d'Alex (29 décembre)
+« Tout va se décider à la fin des journées, par exemple dans le rapport à la fin de la journée. »
+- Le jour : on pèse E, on clique la première tâche du civil.
+- Le soir, dans le rapport du journal : on revoit la liste des villageois, on change les tâches, on règle combien de monde par tâche. L'ordre du soir reste journal, puis armurerie, puis carte.
+- Encore ouvert : les femmes peuvent-elles prendre toutes les tâches (je propose oui, les enfants toujours à l'abri).
 
 ## Vérifié, et pas vérifié
 - Vérifié : les 22 fichiers existent, durent de 1,5 à 4,2 s, sans silence au début.

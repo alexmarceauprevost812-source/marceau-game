@@ -214,6 +214,7 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Ensuite on choisit, **avec la souris**, ce qu'il a à faire.
 - Les tâches possibles : se battre avec nous, se mettre à l'abri, bâtir, garder le village, bûcher, piocher, s'occuper de la ferme, tireur d'élite dans une tour, pigeon, chauffeur du camion.
 - **Livré** : les voix des villageois pour ce menu (merci, puis une phrase par tâche), `references/voix/villageois/`.
+- **Tout se décide à la fin de la journée, dans le rapport du soir** (Alex, 29 déc.) : c'est dans le journal, au camp, qu'on revoit qui fait quoi, qu'on change la tâche d'un villageois et qu'on règle combien de monde va sur chaque tâche. Pendant la journée, on donne seulement la première tâche avec E et la souris.
 
 ## Sauvegarder la partie
 - Alex veut pouvoir sauvegarder sa partie. Aujourd'hui le jeu sauvegarde tout seul à la fin de chaque journée (après le journal, puis après l'atelier) : si on quitte en plein jour, la journée est perdue.
