@@ -26,6 +26,7 @@ const Decor := preload("res://scripts/decor.gd")
 const SoirScript := preload("res://scripts/soir.gd")
 const TravailScript := preload("res://scripts/travail.gd")
 const TachesScript := preload("res://scripts/taches.gd")
+const PatrouillesScript := preload("res://scripts/patrouilles.gd")
 const MenuTaches := preload("res://scripts/menu_taches.gd")
 const PauseScript := preload("res://scripts/pause.gd")
 const Sons := preload("res://scripts/sons.gd")
@@ -112,6 +113,7 @@ var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 
 var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
+var patrouilles: Node            # soldats en tournée sur les routes
 var taches: Node                 # les gens sauvés et leur tâche (scripts/taches.gd)
 var task_menu: Control            # choisir une tâche à la souris
 var pause: Control                # menu Échap (scripts/pause.gd)
@@ -192,6 +194,16 @@ func _ready() -> void:
 	add_child(batir)
 	travail.call("restore", loaded.get("travail", {}))
 	batir.call("restore", loaded.get("batir", {}))
+	patrouilles = PatrouillesScript.new()
+	patrouilles.set("game", self)
+	patrouilles.set("world", world)
+	# Les autres tests se passent sans patrouille (elle pourrait passer au milieu)
+	patrouilles.set("enabled", not get_tree().root.get_meta("test_mode", false) or get_tree().root.get_meta("patrouilles", false))
+	add_child(patrouilles)
+	if loaded.has("now") and (loaded["now"] as Dictionary).has("patrols"):
+		patrouilles.call("restore", loaded["now"]["patrols"])
+	else:
+		patrouilles.call("new_day")
 	_warm_up()
 
 	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dehors dans la cage
@@ -1023,6 +1035,15 @@ func _warm_up() -> void:
 		tag.no_depth_test = over
 		tag.outline_size = 12
 		stage.add_child(tag)
+	var radio_tag := Label3D.new()      # « RADIO 12 » des patrouilles, toujours de la même taille à l'écran
+	radio_tag.text = "RADIO 0123456789"
+	radio_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	radio_tag.no_depth_test = true
+	radio_tag.fixed_size = true
+	radio_tag.pixel_size = 0.000001
+	radio_tag.font_size = 40
+	radio_tag.outline_size = 12
+	stage.add_child(radio_tag)
 	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun, TravailScript.HeroModel, BatirScript.CowModel, TravailScript.TruckModel, VillageoisScript.Man, VillageoisScript.Woman]:
 		stage.add_child((scene as PackedScene).instantiate())
 	stage.add_child(CampBase.new())
@@ -1512,11 +1533,11 @@ func _on_tank_destroyed() -> void:
 	hud.call("show_message", "BLINDÉ DÉTRUIT !   +60 ferraille")
 
 
-func _unload_truck(vehicle: Node3D) -> void:
+func _unload_truck(vehicle: Node3D, how_many: int = 0) -> void:
 	# Le camion se vide sur le côté, le blindé par ses portes arrière
 	var tank := vehicle.is_in_group("vehicles")
 	var out := vehicle.global_position + (vehicle.global_basis.z * 6.0 if tank else Vector3(3.5, 0, 0))
-	var count := mini(3 + day / 2, 7)
+	var count := how_many if how_many > 0 else mini(3 + day / 2, 7)
 	elite_left = count
 	elite_dropped = false
 	for k in range(count):
@@ -1891,6 +1912,11 @@ func _every_second() -> void:
 		to_stop.y = 0.0
 		var stop_dir := int(round(atan2(to_stop.x, -to_stop.z) / (PI / 4.0)))
 		compass += "\n► %s : %d m au %s" % [places[plan[0]]["name"], int(to_stop.length()), names[posmod(stop_dir, 8)]]
+	for side in ["est", "ouest"]:
+		compass = compass.replace("vers le %s " % side, "vers l'%s " % side)
+		compass = compass.replace(" au %s\n" % side, " à l'%s\n" % side)
+		if compass.ends_with(" au " + side):
+			compass = compass.trim_suffix(" au " + side) + " à l'" + side
 	hud.call("set_compass", compass)
 
 
@@ -2054,6 +2080,7 @@ func open_book() -> void:
 	day += 1
 	clock = 0.0
 	travail.call("morning")
+	patrouilles.call("new_day")
 	night_announced = false
 	for i in range(alarm_state.size()):
 		if alarm_state[i] != 0:
@@ -2114,11 +2141,12 @@ func _found_name(mod: String, label: String) -> String:
 
 func _day_report() -> Dictionary:
 	# Le rapport de la journée, pour le journal (page de gauche : 18 lignes au maximum)
+	var beaten := int(patrouilles.get("beaten"))
 	var lines: Array[String] = [
 		"Le soir, au camp de survie.",
 		"",
 		"Infectés éliminés : %d" % (today_kills - today_soldiers),
-		"Soldats éliminés : %d" % today_soldiers,
+		"Soldats éliminés : %d%s" % [today_soldiers, ["", "  (1 patrouille)"][beaten] if beaten < 2 else "  (%d patrouilles)" % beaten],
 		"Survivants sauvés : %d" % today_saved,
 	]
 	for title in today_villages:
@@ -2169,6 +2197,7 @@ func _today_state() -> Dictionary:
 		"health": player.get("health"), "mana": player.get("mana"), "stamina": player.get("stamina"),
 		"weapon": player.get("current"), "magic": player.get("magic"), "village_left": village_left, "alarms": alarm_state, "calls": calls,
 		"saved": today_saved, "kills": today_kills, "soldiers": today_soldiers, "villages": today_villages, "found": found_today,
+		"patrols": patrouilles.call("state"),
 	}
 
 

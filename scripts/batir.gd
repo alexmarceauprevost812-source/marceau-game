@@ -391,9 +391,10 @@ func night(sure: bool = false) -> void:
 	var today: Array = game.get("today_villages")
 	var state: Array = game.get("village_state")
 	var rng: RandomNumberGenerator = game.get("rng")
+	var spotted: Array = (game.get("patrouilles") as Node).get("spotted")      # signalés par une patrouille
 	for i in range(state.size()):
 		var title := String((world.get("VILLAGES") as Array)[i]["name"])
-		if int(state[i]) != 2 or today.has(title) or (not sure and rng.randf() > 0.25):
+		if int(state[i]) != 2 or today.has(title) or (not sure and not spotted.has(i) and rng.randf() > 0.25):
 			continue
 		var attack := rng.randi_range(2, 3 + mini(int(game.get("day")), 10))
 		if strength(i) >= attack:

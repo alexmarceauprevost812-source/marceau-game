@@ -36,6 +36,9 @@ var sway: float = randf() * 6.0
 #     2 = zigzague, garde ses distances ; 3 = tire plus vite et plus juste. Monte avec les jours.
 var smart: int = 0
 var elite: bool = false          # soldat de renfort : plus solide, mieux équipé, tire mieux
+var patrol: bool = false         # soldat en tournée : il marche sans chercher le joueur (patrouilles.gd)
+var patrol_goal: Vector3
+var calling: bool = false        # il parle à la radio, debout sur place
 var on_errand: bool = false      # vrai quand il court déclencher l'alarme au lieu d'attaquer
 var errand: Array[Vector3] = []  # devant la maison, au téléphone, puis on ressort
 var flank: float = 1.0 if randf() < 0.5 else -1.0   # côté par lequel il préfère passer
@@ -272,6 +275,15 @@ func _physics_process(delta: float) -> void:
 		if hit_in <= 0.0:
 			_land_hit()
 
+	if patrol and not (is_instance_valid(rival) and int(rival.get("health")) > 0):
+		_walk_patrol(delta)
+		return
+	if calling:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		return
+
 	if blind:
 		# Le bouclier rend le joueur et son équipe invisibles : l'ennemi reste sur place
 		velocity.x = 0.0
@@ -340,6 +352,24 @@ func _physics_process(delta: float) -> void:
 			var go := _steer(_approach(dir, dist), delta)
 			velocity.x = go.x * speed
 			velocity.z = go.z * speed
+	move_and_slide()
+
+
+func _walk_patrol(delta: float) -> void:
+	look_in -= delta
+	if look_in <= 0.0:
+		look_in = 0.5
+		_look_for_rival()
+	var to := patrol_goal - global_position
+	to.y = 0.0
+	var gap := to.length()
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if gap > 0.5:
+		var go := _steer(to / gap, delta) * (1.5 if gap < 3.0 else 2.1)      # il presse le pas s'il est en retard
+		velocity.x = go.x
+		velocity.z = go.z
+		rotation.y = lerp_angle(rotation.y, atan2(-go.x, -go.z), minf(1.0, delta * 6.0))
 	move_and_slide()
 
 
@@ -501,6 +531,8 @@ func take_damage(amount: int, hit_pos: Vector3 = Vector3.ZERO, from_rival: bool 
 		amount *= 2
 	health -= amount
 	flash = 0.12
+	if not from_rival:
+		patrol = false      # touché : toute la patrouille est alertée
 	if health <= 0:
 		killed_by_rival = from_rival
 		_leave_corpse()

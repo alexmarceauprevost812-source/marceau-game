@@ -238,6 +238,8 @@ func _draw_sheet() -> void:
 	taken.append(Rect2(spot(Vector3(-545, 0, rz)) + Vector2(0, -28), Vector2(110, 18)))
 	_draw_places(true)
 	_draw_places(false)
+	if live:
+		_draw_patrols()
 	_draw_march()
 	_draw_notes()
 
@@ -299,6 +301,22 @@ func _cabin(at: Vector2) -> void:
 func _chest(at: Vector2) -> void:
 	sheet.draw_rect(Rect2(at - Vector2(5, 3.5), Vector2(10, 7)), BROWN, false, 1.6)
 	sheet.draw_line(at + Vector2(-5, -0.5), at + Vector2(5, -0.5), BROWN, 1.4)
+
+
+func _draw_patrols() -> void:
+	# Tirets et « ? » : le pigeon l'a dit. Rond plein : on les a vus.
+	var watch := game.get("patrouilles") as Node
+	if watch == null:
+		return
+	for mark in watch.call("marks"):
+		var at := spot(mark["pos"])
+		if bool(mark["sure"]):
+			sheet.draw_circle(at, 6.0, RED)
+			_word(at + Vector2(10, 6), "patrouille", 20, RED)
+		else:
+			for k in range(10):
+				sheet.draw_arc(at, 34.0, k * TAU / 10.0, (k + 0.6) * TAU / 10.0, 5, RED, 2.5, true)
+			_word(at + Vector2(-44, -42), "patrouille ?", 20, RED)
 
 
 func _draw_march() -> void:
