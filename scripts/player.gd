@@ -10,6 +10,13 @@ const FireballScript := preload("res://scripts/fireball.gd")
 
 const WALK_SPEED := 5.5
 const SPRINT_SPEED := 8.5
+const FAST_SPEED := 11.5         # sprint : deux appuis rapides sur Maj
+const DOUBLE_TAP := 0.35         # temps maximum entre les deux appuis
+const AIM_FOV := 52.0            # viser sans lunette
+const MAGICS: Array[String] = ["fire", "water", "heart", "camp"]
+const MAGIC_NAMES := {"fire": "FEU", "water": "EAU (énergie)", "heart": "CŒUR (santé)", "camp": "CAMP DE BASE"}
+const CAMP_COST := 50.0
+const CAMP_TIME := 4.0
 const JUMP_VELOCITY := 5.2
 const MOUSE_SENS := 0.0025
 const FOV := 75.0
@@ -84,7 +91,12 @@ var plate_time: float = -1.0     # plus grand que 0 : on est en train de mettre 
 var plate_model: Node3D
 var plate_anim: AnimationPlayer
 var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
-# --- Visée dans une lunette (clic droit tenu)
+var magic: String = "fire"           # la magie lancée avec E ; X en choisit une autre
+var busy_at: int = -1000             # dernier moment où E a servi à répondre à un survivant
+var sprint_ago: float = 9.0          # temps depuis le dernier appui sur Maj
+var fast: bool = false               # vrai pendant le sprint (double appui)
+# --- Visée (clic droit tenu) : par la mire de l'arme, ou dans une lunette
+var aim: float = 0.0                 # 0 = arme à la hanche, 1 = œil dans la mire
 var scoped: bool = false             # vrai quand on voit à travers la lunette
 var hold_aim: bool = false           # pour les tests : comme si on tenait le clic droit
 var breath: float = BREATH
@@ -236,7 +248,7 @@ func _define_weapons() -> void:
 	if smg.is_empty():
 		smg = models.build_smg()   # modèle de secours, construit par code
 	_add_weapon(smg, {
-		"name": "Mitraillette Résistance", "era": "1940", "damage": 17, "interval": 0.11,
+		"name": "Mitraillette Résistance", "sight": 0.032, "era": "1940", "damage": 17, "interval": 0.11,
 		"auto": true, "mag": 32, "reserve": 160, "reload": 2.1,
 		"kick": 0.03, "recoil": 0.01, "spread": 0.02, "bolt": false, "shell": true,
 		"muzzle": Vector3(0, 0.03, -0.43), "top": Vector3(0, 0.052, 0.03), "under": Vector3(0, -0.005, -0.23), "hold": Vector3(0.02, -0.02, -0.12), "sound": "shot_2027",
@@ -249,21 +261,21 @@ func _define_weapons() -> void:
 		},
 	})
 	_add_weapon(models.build_1940(), {
-		"name": "Carabine Vétéran", "era": "1940", "damage": 60, "interval": 1.1,
+		"name": "Carabine Vétéran", "sight": 0.07, "era": "1940", "damage": 60, "interval": 1.1,
 		"auto": false, "mag": 5, "reserve": 40, "reload": 2.4,
 		"kick": 0.09, "recoil": 0.045, "spread": 0.0015, "bolt": true, "shell": true,
 		"muzzle": Vector3(0, 0.03, -0.8), "top": Vector3(0, 0.056, -0.03), "under": Vector3(0, -0.028, -0.3), "hold": Vector3(0, 0, -0.04), "sound": "shot_1940",
 		"tracer": Color(1.0, 0.8, 0.4),
 	})
 	_add_weapon(models.build_2027(), {
-		"name": "Fusil d'assaut Sentinelle", "era": "2027", "damage": 20, "interval": 0.1,
+		"name": "Fusil d'assaut Sentinelle", "sight": 0.085, "scope": 30.0, "era": "2027", "damage": 20, "interval": 0.1,
 		"auto": true, "mag": 30, "reserve": 180, "reload": 2.0,
 		"kick": 0.035, "recoil": 0.012, "spread": 0.012, "bolt": false, "shell": true,
 		"muzzle": Vector3(0, 0.012, -0.66), "top": Vector3(0, 0.054, -0.2), "under": Vector3(0, -0.024, -0.2), "hold": Vector3(0.035, -0.05, -0.14), "sound": "shot_2027",
 		"tracer": Color(1.0, 0.9, 0.6),
 	})
 	_add_weapon(models.build_2040(), {
-		"name": "Fusil à impulsion Aurore", "era": "2040", "damage": 35, "interval": 0.25,
+		"name": "Fusil à impulsion Aurore", "sight": 0.085, "era": "2040", "damage": 35, "interval": 0.25,
 		"auto": true, "mag": 20, "reserve": 100, "reload": 1.5,
 		"kick": 0.02, "recoil": 0.006, "spread": 0.004, "bolt": false, "shell": false,
 		"muzzle": Vector3(0, 0.0, -0.54), "top": Vector3(0, 0.058, 0.12), "under": Vector3(0, -0.046, -0.2), "hold": Vector3(0.01, -0.01, -0.08), "sound": "shot_2040",
@@ -275,7 +287,7 @@ func _define_weapons() -> void:
 	if pistol.is_empty() or revolver.is_empty():
 		return
 	_add_weapon(pistol, {
-		"name": "Pistolet Boréal 9 mm", "era": "2027", "damage": 24, "interval": 0.16,
+		"name": "Pistolet Boréal 9 mm", "sight": 0.022, "era": "2027", "damage": 24, "interval": 0.16,
 		"auto": false, "mag": 15, "reserve": 90, "reload": 2.3, "range": 60.0,
 		"kick": 0.03, "recoil": 0.014, "spread": 0.01, "bolt": false, "shell": true,
 		"muzzle": Vector3(0, 0, -0.19), "top": Vector3(0, 0.021, -0.05), "under": Vector3(0, -0.034, -0.146),
@@ -283,7 +295,7 @@ func _define_weapons() -> void:
 		"handgun": true, "missing": ["crosse", "chargeur"], "bench": "arme_2027_pistolet_9mm", "camo_name": "pistolet",
 	})
 	_add_weapon(revolver, {
-		"name": "Revolver Vieux-Nord", "era": "1960", "damage": 62, "interval": 0.42,
+		"name": "Revolver Vieux-Nord", "sight": 0.036, "era": "1960", "damage": 62, "interval": 0.42,
 		"auto": false, "mag": 6, "reserve": 36, "reload": 3.0, "range": 80.0,
 		"kick": 0.075, "recoil": 0.04, "spread": 0.006, "bolt": false, "shell": false,
 		"muzzle": Vector3(0, 0, -0.175), "top": Vector3(0, 0.0165, -0.02), "under": Vector3(0, -0.02, -0.12),
@@ -296,7 +308,7 @@ func _define_weapons() -> void:
 	if pump.is_empty() or sniper.is_empty():
 		return
 	_add_weapon(pump, {
-		"name": "Fusil à pompe Bûcheron", "era": "1970", "damage": 14, "pellets": 8, "interval": 0.7,
+		"name": "Fusil à pompe Bûcheron", "sight": 0.034, "aim_z": -0.13, "era": "1970", "damage": 14, "pellets": 8, "interval": 0.7,
 		"auto": false, "mag": 6, "reserve": 36, "reload": 5.5, "range": 45.0,
 		"kick": 0.08, "recoil": 0.04, "spread": 0.045, "bolt": false, "shell": false,
 		"muzzle": Vector3(0, 0, -0.745), "top": Vector3(0, 0.023, -0.105), "under": Vector3(0, -0.0428, -0.53),
@@ -304,7 +316,7 @@ func _define_weapons() -> void:
 		"tube": true, "long": 1.35, "missing": ["chargeur"], "bench": "arme_1970_fusil_pompe", "camo_name": "pompe",
 	})
 	_add_weapon(sniper, {
-		"name": "Fusil de précision Harfang", "era": "2027", "damage": 130, "interval": 1.2,
+		"name": "Fusil de précision Harfang", "sight": 0.0665, "era": "2027", "damage": 130, "interval": 1.2,
 		"auto": false, "mag": 5, "reserve": 25, "reload": 3.4, "range": 600.0,
 		"kick": 0.09, "recoil": 0.05, "spread": 0.05, "bolt": false, "shell": false,
 		"muzzle": Vector3(0, 0, -0.99), "top": Vector3(0, 0.034, -0.13), "under": Vector3(0, -0.03, -0.45),
@@ -702,7 +714,7 @@ func _select(index: int) -> void:
 		rest_anim.advance(rest_anim.get_animation("tir").length)
 	if weapons[current].has("scope") and not scope_told and hud:
 		scope_told = true
-		get_tree().create_timer(2.5).timeout.connect(hud.show_message.bind("Clic droit tenu : viser dans la lunette   ·   Maj : retenir ton souffle\nV : boule de feu avec cette arme"))
+		get_tree().create_timer(2.5).timeout.connect(hud.show_message.bind("Clic droit tenu : viser dans la lunette   ·   Maj : retenir ton souffle"))
 	reload_left = 0.0
 	shell_step = ""
 	cycle_left = 0.0
@@ -971,11 +983,20 @@ func _unhandled_input(event: InputEvent) -> void:
 func _update_aim(delta: float) -> void:
 	# Clic droit tenu avec une arme à lunette : la vue zoome, puis on voit à travers la lunette
 	var w: Dictionary = weapons[current] if has_weapon else {}
-	var held := hold_aim or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("spell_fire"))
-	var want := held and w.has("scope") and not frozen and not dead and reload_left <= 0.0 and cast_time < 0.0 and plate_time < 0.0
+	var held := hold_aim or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("aim"))
+	var ready := held and has_weapon and not frozen and not dead and reload_left <= 0.0 and cast_time < 0.0 and plate_time < 0.0
+	var want := ready and w.has("scope")
+	var iron := ready and not w.has("scope")
+	aim = move_toward(aim, 1.0 if iron else 0.0, delta * 6.0)
+	if hud:
+		hud.call("set_aim", aim > 0.6)
 	if want and w.has("pull") and cooldown > 0.0 and since_shot < 2.0:
 		want = false      # il faut manœuvrer la culasse entre deux tirs
-	var goal: float = float(w["scope"]) if want else FOV
+	var goal: float = FOV + (7.0 if fast else 0.0)
+	if want:
+		goal = float(w["scope"])
+	elif iron:
+		goal = AIM_FOV
 	camera.fov = lerpf(camera.fov, goal, minf(1.0, delta * 14.0)) if absf(camera.fov - goal) > 0.05 else goal
 	var through := camera.fov < 33.0
 	if through != scoped:
@@ -1015,9 +1036,16 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
 	# Courir vide l'endurance ; à zéro, il faut reprendre son souffle
-	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted and not scoped
+	var sprinting: bool = Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted and not scoped and aim < 0.3
+	# Maj tenu : courir. Deux appuis rapides, le deuxième tenu : sprinter, mais on s'épuise plus vite.
+	sprint_ago += delta
+	if Input.is_action_just_pressed("sprint"):
+		fast = sprint_ago < DOUBLE_TAP
+		sprint_ago = 0.0
+	if not sprinting or input.y >= 0.0:
+		fast = false
 	if sprinting:
-		stamina = maxf(0.0, stamina - 16.0 * delta)
+		stamina = maxf(0.0, stamina - (27.0 if fast else 16.0) * delta)
 		if stamina <= 0.0:
 			exhausted = true
 	else:
@@ -1026,7 +1054,10 @@ func _physics_process(delta: float) -> void:
 			exhausted = false
 	if hud:
 		hud.call("set_stamina", stamina, exhausted)
-	var speed: float = SPRINT_SPEED if sprinting else WALK_SPEED
+	var speed: float = WALK_SPEED
+	if sprinting:
+		speed = FAST_SPEED if fast else SPRINT_SPEED
+	speed *= lerpf(1.0, 0.6, aim)   # on marche moins vite en visant
 	if has_weapon:
 		# Les pièces lourdes et le tambour ralentissent un peu
 		speed *= float(weapons[current]["move"]) * float(weapons[current]["mag_move"])
@@ -1099,12 +1130,13 @@ func _update_weapon(delta: float) -> void:
 	if Input.is_action_just_pressed("skin"):
 		_next_skin(w)
 
-	# Magie : boule de feu (clic droit, ou V quand le clic droit sert à viser) et soin (Q)
+	# Magie : X choisit, E lance (sauf s'il y a quelque chose à prendre ou quelqu'un à qui répondre)
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	var fire_key: bool = Input.is_action_just_pressed("spell_fire_alt") or (Input.is_action_just_pressed("spell_fire") and not w.has("scope"))
-	if captured and fire_key and mana >= FIREBALL_COST:
-		if _start_cast("fire"):
-			mana -= FIREBALL_COST
+	if Input.is_action_just_pressed("magic_next") and cast_time < 0.0:
+		next_magic()
+	if Input.is_action_just_pressed("interact") and not _something_near():
+		cast_magic()
+	# Raccourcis : Q pour l'eau, F pour le cœur
 	# Sort d'eau : redonne toute l'énergie (endurance) pour courir
 	if Input.is_action_just_pressed("spell_heal") and mana >= HEAL_COST and stamina < MAX_STAMINA:
 		if _start_cast("water"):
@@ -1163,6 +1195,18 @@ func _animate_weapon(w: Dictionary, delta: float) -> void:
 		rot.x += 0.08 * c
 		pos.z += 0.03 * c
 
+	# Viser : la mire vient se placer juste devant l'œil
+	if aim > 0.0:
+		var k := smoothstep(0.0, 1.0, aim)
+		var eye := Vector3(0, -_sight_height(w), HOLD_POS.z + (w["hold"] as Vector3).z + float(w.get("aim_z", 0.0)))
+		eye += Vector3(cos(bob_time * 1.2) * 0.0008, sin(bob_time * 2.4) * 0.001, kick * 0.6)
+		pos = pos.lerp(eye, k)
+		rot = rot.lerp(Vector3(kick * 0.25, 0, 0), k)
+	elif fast:
+		# En sprint, l'arme se couche devant soi
+		pos += Vector3(-0.03, -0.05, 0.03)
+		rot += Vector3(-0.25, 0.35, 0.15)
+
 	# Pendant un sort, l'arme est rangée vers le bas
 	pos.y -= 0.5 * cast_lower
 	rot.x -= 0.7 * cast_lower
@@ -1171,6 +1215,13 @@ func _animate_weapon(w: Dictionary, delta: float) -> void:
 	var blend := minf(1.0, delta * 16.0)
 	holder.position = holder.position.lerp(pos, blend)
 	holder.rotation = holder.rotation.lerp(rot, blend)
+
+
+func _sight_height(w: Dictionary) -> float:
+	# Hauteur de la ligne de mire au-dessus du canon ; le viseur point rouge est plus haut
+	if (w["mod_kinds"] as Array).has("viseur"):
+		return (w["top"] as Vector3).y + (0.036 if w.has("glb") else 0.03)
+	return float(w["sight"])
 
 
 func _start_reload(w: Dictionary) -> void:
@@ -1264,7 +1315,7 @@ func _fire(w: Dictionary) -> void:
 	var cam_basis := camera.global_transform.basis
 
 	# Recul : la caméra monte, et dévie un peu sur le côté
-	var up := float(w["recoil"])
+	var up := float(w["recoil"]) * lerpf(1.0, 0.7, aim)
 	camera.rotation.x = clampf(camera.rotation.x + up, -1.5, 1.5)
 	rotate_y(rng.randf_range(-up, up) * 0.35)
 	recoil_recover += up * 0.65
@@ -1289,6 +1340,7 @@ func _fire(w: Dictionary) -> void:
 	since_shot = 0.0
 	if Vector2(velocity.x, velocity.z).length() > 1.0:
 		spread *= 1.25 if w.has("pellets") else 2.0
+	spread *= lerpf(1.0, 0.3, aim)   # en visant, les balles sont bien plus groupées
 	if scoped:
 		spread = 0.0
 	var touched := false
@@ -1431,6 +1483,49 @@ func _build_hands() -> void:
 	hands.add_child(charge_light)
 
 
+func next_magic() -> void:
+	magic = MAGICS[(MAGICS.find(magic) + 1) % MAGICS.size()]
+	_play("mag")
+	_refresh_hud()
+
+
+func _something_near() -> bool:
+	# E sert d'abord à prendre, ouvrir ou répondre
+	# (le petit délai : l'objet vient peut-être d'être pris avec ce même appui)
+	var now := Time.get_ticks_msec()
+	if now - busy_at < 250 or (hud and now - int(hud.get("hint_at")) < 250):
+		return true
+	for a in get_tree().get_nodes_in_group("allies"):
+		if bool((a as Node).call("wants_answer")):
+			return true
+	return false
+
+
+func cast_magic() -> bool:
+	# Lance la magie choisie. Renvoie vrai si le sort commence.
+	var cost: float = {"fire": FIREBALL_COST, "water": HEAL_COST, "heart": 0.0, "camp": CAMP_COST}[magic]
+	var why := ""
+	if mana < cost:
+		why = "Pas assez de magie. Elle revient toute seule."
+	elif magic == "water" and stamina >= MAX_STAMINA:
+		why = "Ton énergie est déjà au plein."
+	elif magic == "heart" and health >= MAX_HEALTH and mana >= MAX_MANA:
+		why = "Ta santé et ta magie sont déjà au plein."
+	elif magic == "camp" and not _is_safe():
+		why = "Pas à l'abri : un ennemi est trop près, ou tu viens d'être touché."
+	elif magic == "camp" and (get_parent().call("base_spot") as Vector3) == Vector3.INF:
+		why = "Pas assez de place ici pour le camp. Trouve un terrain dégagé."
+	if why != "":
+		if hud:
+			hud.call("show_message", why)
+		return false
+	if not _start_cast(magic):
+		return false
+	if magic != "camp":
+		mana -= cost      # le camp se paye seulement une fois bâti
+	return true
+
+
 func _start_cast(kind: String = "fire") -> bool:
 	# Commence le sort : l'arme se range et les mains apparaissent
 	if cast_time >= 0.0 or reload_left > 0.0:
@@ -1440,7 +1535,7 @@ func _start_cast(kind: String = "fire") -> bool:
 			hud.call("show_message", "Soin impossible : danger tout près. Trouve un lieu sûr.")
 		return false
 	cast_kind = kind
-	cast_grow = HEART_TIME if kind == "heart" else CAST_GROW
+	cast_grow = {"heart": HEART_TIME, "camp": CAMP_TIME}.get(kind, CAST_GROW)
 	# Couleurs de la boule : feu orange ou eau bleue
 	var outer_color := Color(1.0, 0.4, 0.05, 0.7)
 	var core_color := Color(1.0, 0.9, 0.5)
@@ -1450,6 +1545,9 @@ func _start_cast(kind: String = "fire") -> bool:
 	elif kind == "heart":
 		outer_color = Color(1.0, 0.15, 0.35, 0.6)
 		core_color = Color(1.0, 0.75, 0.8)
+	elif kind == "camp":
+		outer_color = Color(0.25, 0.9, 0.35, 0.6)
+		core_color = Color(0.85, 1.0, 0.75)
 	var outer := (charge_ball.mesh as SphereMesh).material as StandardMaterial3D
 	outer.albedo_color = outer_color
 	outer.emission = Color(outer_color.r, outer_color.g, outer_color.b)
@@ -1471,13 +1569,13 @@ func _update_cast(delta: float) -> void:
 	var t := cast_time
 
 	# Le soin du cœur s'arrête net si le danger revient
-	if cast_kind == "heart" and not cast_fired:
+	if cast_kind in ["heart", "camp"] and not cast_fired:
 		if not _is_safe():
-			_cancel_cast("Soin interrompu : danger !")
+			_cancel_cast("Soin interrompu : danger !" if cast_kind == "heart" else "Camp interrompu : danger !")
 			return
 		var left := maxf(0.0, CAST_RISE + cast_grow - t)
 		if hud:
-			hud.call("set_channel", "Soin du cœur : %d s" % int(ceilf(left)))
+			hud.call("set_channel", ("Soin du cœur : %d s" if cast_kind == "heart" else "Camp de base : %d s") % int(ceilf(left)))
 	var rise := clampf(t / CAST_RISE, 0.0, 1.0)
 	var grow := clampf((t - CAST_RISE) / cast_grow, 0.0, 1.0)
 	var push := clampf((t - CAST_RISE - cast_grow) / CAST_PUSH, 0.0, 1.0)
@@ -1509,6 +1607,12 @@ func _update_cast(delta: float) -> void:
 				_apply_water()
 			elif cast_kind == "heart":
 				_apply_heart()
+			elif cast_kind == "camp":
+				mana = maxf(0.0, mana - CAMP_COST)
+				if hud:
+					hud.call("set_channel", "")
+				get_parent().call("build_base")
+				_refresh_hud()
 			else:
 				_cast_fireball()
 
@@ -1561,6 +1665,7 @@ func _apply_heart() -> void:
 
 func _cast_fireball() -> void:
 	# La boule quitte les mains et file vers le centre de l'écran
+	since_shot = 0.0
 	var ball: Node3D = FireballScript.new()
 	var forward := -camera.global_transform.basis.z
 	ball.set("direction", forward)
@@ -1626,7 +1731,7 @@ func add_plates(count: int) -> int:
 
 
 func start_plate() -> bool:
-	# Touche X : glisse une plaque dans le gilet
+	# Touche V : glisse une plaque dans le gilet
 	if dead or frozen or plate_time >= 0.0 or cast_time >= 0.0 or reload_left > 0.0:
 		return false
 	if armor >= PLATE * MAX_LAYERS:
@@ -1705,6 +1810,7 @@ func _refresh_hud() -> void:
 	if hud == null or weapons.is_empty():
 		return
 	hud.call("set_armor", armor, PLATE, plates)
+	hud.call("set_magic", MAGIC_NAMES[magic])
 	if has_weapon:
 		var extra := String(SKINS[int(weapons[current]["skin"])]["name"])
 		var mods: Array = weapons[current]["mods"]

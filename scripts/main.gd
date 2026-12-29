@@ -9,6 +9,8 @@ extends Node3D
 const PlayerScript := preload("res://scripts/player.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const CampBase := preload("res://scripts/camp_base.gd")
+const AUTO_CAMP := 14.0 / 12.0    # 20 h : le camp de survie se fait tout seul
 const WeaponModels := preload("res://scripts/weapon_models.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const HistoireScript := preload("res://scripts/histoire.gd")
@@ -56,6 +58,9 @@ var clock: float = 0.0            # secondes écoulées dans la journée
 var day_length: float = DAY_DEMO if DEMO else DAY_FULL    # durée du jour en secondes, pour 12 heures du jeu (6 h à 18 h)
 var summary_time: float = 8.0     # durée du menu du soir quand il passe tout seul (tests)
 var night_announced: bool = false
+var base: Node3D                  # le camp de base bâti par la magie (un seul à la fois)
+var sheltered: bool = false      # vrai dans le camp de base, quand personne ne nous voit
+var late_told: bool = false
 var resting: bool = false         # vrai pendant le camp de survie
 var refugees: int = 0             # femmes et enfants à l'abri au Camp 54
 var builders: int = 0             # hommes qui solidifient le camp
@@ -161,6 +166,7 @@ func _ready() -> void:
 	player.position = Vector3(0.4, 1.0, 44.0)
 	add_child(player)
 	player.connect("weapon_taken", _on_weapon_taken)
+	_warm_up()
 
 	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dehors dans la cage
 	_build_tent()
@@ -247,7 +253,7 @@ func _setup_input() -> void:
 	_key("weapon_6", KEY_6)
 	_key("weapon_7", KEY_7)
 	_key("weapon_8", KEY_8)
-	_key("spell_fire_alt", KEY_V)
+	_key("magic_next", KEY_X)
 	_key("spell_heal", KEY_Q)
 	_key("spell_heart", KEY_F)
 	_key("skin", KEY_C)
@@ -258,9 +264,9 @@ func _setup_input() -> void:
 	_key("new_game", KEY_N)
 	_key("map", KEY_M)
 	_key("workbench", KEY_T)
-	_key("plate", KEY_X)
+	_key("plate", KEY_V)
 	_mouse("shoot", MOUSE_BUTTON_LEFT)
-	_mouse("spell_fire", MOUSE_BUTTON_RIGHT)
+	_mouse("aim", MOUSE_BUTTON_RIGHT)
 
 
 func _key(action: String, keycode: Key) -> void:
@@ -708,6 +714,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if magasin.visible or in_bed or resting:
 		return
+	_update_base(delta)
+	_check_late()
 	if Input.is_action_just_pressed("book"):
 		open_book()
 	if Input.is_action_just_pressed("workbench") and not etabli.visible and float(etabli.get("cooldown")) <= 0.0:
@@ -820,7 +828,7 @@ func _take_pickup(i: int) -> void:
 			hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
 		if int(player.call("add_plates", 1)) > 0:
 			note_found("coffres", "plaque d'armure")
-			hud.call("show_message", String((hud.get("message_label") as Label).text) + "\nEt une plaque d'armure (X).")
+			hud.call("show_message", String((hud.get("message_label") as Label).text) + "\nEt une plaque d'armure (V).")
 		_add_xp(25)
 	elif mod != "" and not mod.begins_with("elite_"):
 		# Une pièce : elle reste par terre si l'arme en main ne peut pas la recevoir
@@ -930,7 +938,7 @@ func _on_weapon_taken(_index: int) -> void:
 	started = true
 	# (partie reprise : c'est le matin, on laisse la sirène monter d'abord)
 	_stop_siren(0.0 if loaded.is_empty() else MORNING_SIREN)
-	hud.call("show_message", "Reprends le pays, village par village !\nX : mets tes plaques d'armure   ·   M : la carte")
+	hud.call("show_message", "Reprends le pays, village par village !\nV : mets tes plaques d'armure   ·   M : la carte")
 	_fill_enemies()
 	if loaded.is_empty():
 		player.call("add_plates", 3)   # le gilet du Camp 54 : trois plaques pour commencer
@@ -938,6 +946,42 @@ func _on_weapon_taken(_index: int) -> void:
 
 
 # ---------------------------------------------------------------- infectés et soldats
+
+func _warm_up() -> void:
+	# La première fois qu'un genre d'objet se dessine, la carte graphique le prépare et l'image se fige
+	# (0,15 s au premier survivant). On les montre donc tous, minuscules, pendant le chargement.
+	var cam: Camera3D = player.get("camera")
+	var stage := Node3D.new()
+	cam.add_child(stage)
+	stage.position = Vector3(0, 0, -2.0)
+	stage.scale = Vector3.ONE * 0.002
+	for over in [false, true]:
+		var tag := Label3D.new()
+		tag.text = "E"
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = over
+		tag.outline_size = 12
+		stage.add_child(tag)
+	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun]:
+		stage.add_child((scene as PackedScene).instantiate())
+	stage.add_child(CampBase.new())
+	# Éclairs, traces de balles, sang et lueurs : sans ombrage, avec ou sans transparence
+	for see_through in [false, true]:
+		for lit in [false, true]:
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(1, 1, 1, 0.4 if see_through else 1.0)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if see_through else BaseMaterial3D.TRANSPARENCY_DISABLED
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL if lit else BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.emission_enabled = true
+			for mesh in [BoxMesh.new(), SphereMesh.new()]:
+				var mi := MeshInstance3D.new()
+				mi.mesh = mesh
+				mi.material_override = m
+				stage.add_child(mi)
+	for i in range(8):
+		await get_tree().process_frame
+	stage.queue_free()
+
 
 func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite: bool = false) -> CharacterBody3D:
 	var e: CharacterBody3D = EnemyScript.new()
@@ -947,7 +991,9 @@ func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite:
 	e.set("fallback_target", player)
 	# Plus les jours passent, plus ils sont rapides
 	e.set("speed", minf(5.5, 2.8 + (day - 1) * 0.35 + today_kills * 0.03))
-	e.set("blind", resting)
+	e.set("blind", resting or sheltered)
+	if not is_soldier:
+		e.set("health", mini(110 + (day - 1) * 12, 230))   # de plus en plus coriaces
 	# Plus on avance dans le jeu, plus ils sont malins (jours 1-2 : 0, 3-4 : 1, 5-6 : 2, 7 et plus : 3)
 	e.set("smart", clampi((day - 1) / 2 + (1 if is_elite else 0), 0, 3))
 	e.position = pos
@@ -989,17 +1035,18 @@ func _spawn_enemy() -> void:
 			break
 		pos = _free_spot(player.global_position, 45.0, 85.0)
 	# De plus en plus de soldats au fil des jours
-	# Aucun soldat le jour 1 : ils arrivent au jour 2
-	var e := _make_enemy(pos, day >= 2 and rng.randf() < minf(0.5, 0.15 + day * 0.05), player)
+	var e := _make_enemy(pos, rng.randf() < minf(0.5, 0.15 + day * 0.05), player)
 	e.connect("died", _on_enemy_died)
 
 
 func _enemy_target() -> int:
 	# Nombre d'ennemis voulu : il monte chaque jour, et encore plus la nuit
-	# Le jour 1 est calme : presque personne le matin, quelques infectés ensuite
+	# Le jour 1 est plus calme
 	var count := MAX_ENEMIES + (day - 1) * 2
 	if day == 1:
-		count = 1 + int(clampf(clock / day_length, 0.0, 1.0) * 5.0)
+		count = 2 + int(clampf(clock / day_length, 0.0, 1.0) * 5.0)
+	if clock >= day_length * AUTO_CAMP:
+		return 0      # après 20 h, plus personne n'arrive : on finit le combat, puis on campe
 	if clock >= day_length:
 		count += 3
 	# Un village repris est une base : plus personne n'y rôde
@@ -1067,7 +1114,7 @@ func _activate_camp(i: int) -> void:
 	var pos: Vector3 = (world.get("enemy_camps") as Array)[i]["pos"]
 	camp_state[i] = 1
 	camp_kills[i] = 0
-	camp_size[i] = mini(4 + day, 8)
+	camp_size[i] = 3 if day == 1 else mini(4 + day, 8)
 	for k in range(camp_size[i]):
 		var e := _make_enemy(_free_spot(pos, 3.0, 12.0), true, player)
 		e.set_meta("camp", i)
@@ -1147,14 +1194,14 @@ func _check_villages(here: Vector3) -> void:
 
 
 func _activate_village(i: int) -> void:
-	# La garnison du village. Le jour 1, quelques infectés ; ensuite des soldats.
+	# La garnison du village. Des soldats, dès le jour 1.
 	# Pas de mélange : zombies et soldats se battraient entre eux.
 	village_state[i] = 1
 	if village_left[i] < 0:
 		village_left[i] = 4 if day == 1 else mini(3 + day, 10)
 	var village: Dictionary = (world.get("VILLAGES") as Array)[i]
 	for k in range(village_left[i]):
-		var e := _make_enemy(_free_spot(village["center"], 12.0, 45.0), day >= 2, player)
+		var e := _make_enemy(_free_spot(village["center"], 12.0, 45.0), true, player)
 		e.set_meta("camp", -4)
 		e.set_meta("village", i)
 		e.connect("died", _on_garrison_died.bind(i))
@@ -1653,7 +1700,7 @@ func _update_day(delta: float) -> void:
 			_fill_enemies()
 	if started and clock >= day_length and not night_announced:
 		night_announced = true
-		hud.call("show_message", "18 h, la nuit tombe : les infectés sont plus nombreux. Ouvre le livre (L) pour créer le camp de survie.")
+		hud.call("show_message", "18 h, la nuit tombe : les infectés sont plus nombreux. L : camp de survie.\nSinon il se fera tout seul à 20 h, une fois le combat fini.")
 		_fill_enemies()
 		_refresh_campaign()
 
@@ -1696,7 +1743,7 @@ func _every_second() -> void:
 	var camps: Array = world.get("enemy_camps")
 	for i in range(camps.size()):
 		var d2 := (camps[i]["pos"] as Vector3).distance_to(here)
-		if camp_state[i] == 0 and d2 < 95.0 and not resting and day >= 2:
+		if camp_state[i] == 0 and d2 < 95.0 and not resting:
 			_activate_camp(i)
 		elif camp_state[i] == 1 and d2 > 200.0:
 			camp_state[i] = 0   # on a fui : le camp se reforme
@@ -1732,6 +1779,72 @@ func _every_second() -> void:
 
 
 # ---------------------------------------------------------------- camp de survie, sauvegarde
+
+func _check_late() -> void:
+	# 20 h (demandé par Alex) : dès que le combat est fini, le camp de survie se fait tout seul
+	if not started or clock < day_length * AUTO_CAMP:
+		late_told = false
+		return
+	if not late_told:
+		late_told = true
+		if not bool(player.call("_is_safe")):
+			hud.call("show_message", "20 h : termine le combat, le camp se fera tout seul.")
+	if etabli.visible or bool(player.get("frozen")) or float(player.get("cast_time")) >= 0.0 or not bool(player.call("_is_safe")):
+		return
+	open_book()
+
+
+func base_spot() -> Vector3:
+	# Un endroit dégagé près du joueur pour le camp de base ; INF s'il n'y a pas de place
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(4.4, 1.6, 6.0)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.exclude = [(player as CharacterBody3D).get_rid()]
+	var space := get_world_3d().direct_space_state
+	for turn in [0.0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, PI]:
+		var yaw: float = player.rotation.y + float(turn)
+		var spot := player.global_position + Vector3(-sin(yaw), 0, -cos(yaw)) * 4.6
+		spot.y = 0.0
+		var facing := Basis(Vector3.UP, yaw)
+		query.transform = Transform3D(facing, spot + Vector3(0, 1.1, 0) + facing * Vector3(0, 0, -1.2))
+		if space.intersect_shape(query, 1).is_empty():
+			return spot
+	return Vector3.INF
+
+
+func build_base(at: Vector3 = Vector3.INF, told: bool = true) -> void:
+	# La magie du camp : le nouveau camp remplace l'ancien
+	var spot := base_spot() if at == Vector3.INF else at
+	if spot == Vector3.INF:
+		return
+	if is_instance_valid(base):
+		base.queue_free()
+	base = CampBase.new()
+	base.position = spot
+	var away := spot - player.global_position
+	base.rotation.y = atan2(-away.x, -away.z)
+	add_child(base)
+	if told:
+		hud.call("show_message", "Camp de base bâti ! À l'intérieur, les ennemis ne te voient pas et tu reprends des forces.\nSi tu tires, tu trahis ta place quelques secondes.")
+
+
+func _update_base(delta: float) -> void:
+	var inside := is_instance_valid(base) and bool(base.call("holds", player.global_position))
+	var quiet := float(player.get("since_shot")) > 6.0
+	if is_instance_valid(base):
+		base.call("set_shield", quiet)
+	if (inside and quiet) != sheltered:
+		sheltered = inside and quiet
+		for e in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("vehicles"):
+			(e as Node).set("blind", sheltered)
+	if sheltered:
+		if float(player.get("health")) < 100.0:
+			player.set("health", minf(100.0, float(player.get("health")) + 6.0 * delta))
+			player.call("_refresh_hud")
+		if float(player.get("mana")) < 100.0:
+			player.set("mana", minf(100.0, float(player.get("mana")) + 6.0 * delta))
+
 
 func open_book() -> void:
 	# La nuit, le livre crée un bouclier qui cache le joueur et son équipe.
@@ -1833,6 +1946,7 @@ func open_book() -> void:
 	await get_tree().create_timer(0.9).timeout
 	for e in get_tree().get_nodes_in_group("enemies"):
 		(e as Node).set("blind", false)
+	sheltered = false   # recalculé tout de suite si on est dans le camp de base
 	holder.visible = true
 	player.set("frozen", false)
 	resting = false
@@ -1897,6 +2011,7 @@ func save_game(next_day: int) -> void:
 		"refugees": refugees, "builders": builders, "guards": guards, "team": team,
 		"xp": xp, "skins": player.get("unlocked_skins"),
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
+		"base": [base.position.x, base.position.z] if is_instance_valid(base) else [],
 		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"), "armor": player.get("armor"), "plates": player.get("plates"),
@@ -1993,6 +2108,9 @@ func _restore_after_start() -> void:
 		for n in (saved_stock[piece] as Array):
 			levels.append(int(n))
 		stock[String(piece)] = levels
+	var where: Array = loaded.get("base", [])
+	if where.size() == 2:
+		build_base(Vector3(float(where[0]), 0, float(where[1])), false)
 	player.set("armor", clampf(float(loaded.get("armor", 0.0)), 0.0, 150.0))
 	player.set("plates", clampi(int(loaded.get("plates", 0)), 0, 5))
 	for kind in (loaded.get("acc_stock", {}) as Dictionary):

@@ -28,6 +28,9 @@ var damage_rect: ColorRect
 var hit_time: float = 0.0
 var damage_alpha: float = 0.0
 var scope_view: TextureRect
+var aiming: bool = false
+var hint_at: int = -1000         # dernier moment où un « E : ... » était affiché
+var magic_name: String = "FEU"
 var cross_parts: Array = []      # la croix du viseur, cachée dans la lunette
 
 
@@ -164,10 +167,23 @@ func _ready() -> void:
 	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
 
 	# Aide (haut droite)
-	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 8 armes · C peinture\nClic droit feu, ou viser (lunette) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nX plaque d'armure · L livre du camp de survie (la nuit) · M carte · Échap souris", 14)
+	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir (2 fois : sprinter) · R recharger · 1 à 8 armes · C peinture\nClic droit viser · E magie, ou prendre / engager · X changer de magie · Q énergie · F santé\nV plaque d'armure · L livre du camp de survie (la nuit) · M carte · Échap souris", 14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+
+
+func set_aim(on: bool) -> void:
+	# En visant, la mire de l'arme remplace la croix
+	if on == aiming:
+		return
+	aiming = on
+	for c in cross_parts:
+		(c as Control).visible = not on
+
+
+func set_magic(title: String) -> void:
+	magic_name = title
 
 
 func set_scope(on: bool) -> void:
@@ -230,7 +246,7 @@ func update_status(health: float, mana: float, weapon: Dictionary, reloading: bo
 	health_bar.value = health
 	health_label.text = "VIE %d" % int(ceilf(health))
 	mana_bar.value = mana
-	mana_label.text = "MANA %d" % int(mana)
+	mana_label.text = "MAGIE : %s  %d  (E, X)" % [magic_name, int(mana)]
 	if weapon.is_empty():
 		weapon_label.text = "Aucune arme"
 		ammo_label.text = "—"
@@ -245,7 +261,7 @@ func update_status(health: float, mana: float, weapon: Dictionary, reloading: bo
 func set_armor(armor: float, plate: float, spare: int) -> void:
 	for i in range(armor_bars.size()):
 		armor_bars[i].value = clampf(armor / plate - i, 0.0, 1.0) * 100.0
-	plate_label.text = "%d / 5  (X)" % spare if spare > 0 else "0 / 5"
+	plate_label.text = "%d / 5  (V)" % spare if spare > 0 else "0 / 5"
 	plate_icon.modulate.a = 1.0 if spare > 0 else 0.35
 
 
@@ -293,6 +309,8 @@ func set_stamina(value: float, exhausted: bool) -> void:
 
 func set_hint(text: String) -> void:
 	hint_label.text = text
+	if text != "":
+		hint_at = Time.get_ticks_msec()
 
 
 func show_message(text: String) -> void:

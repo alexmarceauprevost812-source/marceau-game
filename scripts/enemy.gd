@@ -21,7 +21,7 @@ const RIVAL_RANGE := 20.0        # distance à laquelle il remarque un ennemi de
 const CORPSE_TIME := 8.0         # le corps reste au sol, puis disparaît
 
 var ranged: bool = false
-var health: int = 60
+var health: int = 110            # infecté ; monte chaque jour (main.gd)
 var speed: float = 3.0
 var target: Node3D
 var fallback_target: Node3D   # cible de remplacement si la première disparaît

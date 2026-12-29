@@ -105,6 +105,8 @@ func is_safe() -> bool:
 
 
 func choose(new_role: String) -> void:
+	if is_instance_valid(player):
+		player.set("busy_at", Time.get_ticks_msec())   # ce E-là ne lance pas de magie
 	# Le joueur décide du rôle du survivant
 	if role != "":
 		return
@@ -144,6 +146,11 @@ func _physics_process(delta: float) -> void:
 		label.modulate = Color(0.5, 1.0, 0.6)
 		_walk_to_camp(delta)
 	move_and_slide()
+
+
+func wants_answer() -> bool:
+	# Sauvé, tout près du joueur, et il attend qu'on lui dise où aller (touche E)
+	return role == "" and is_safe() and is_instance_valid(player) and global_position.distance_to(player.global_position) < 3.5
 
 
 func _wait_for_rescue() -> void:
