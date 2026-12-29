@@ -1,9 +1,11 @@
 extends Control
 # Le menu du soir, au camp de survie. Quatre étapes, toujours dans cet ordre (décidé par Alex) :
-# 1 le journal écrit à la main, 2 l'atelier des armes, 3 les chargeurs, 4 la carte au laser pour planifier demain.
+# 1 le journal écrit à la main, 2 l'atelier des armes, 3 les chargeurs, 4 la carte pour planifier demain
+# (sur parchemin ; touche L : la même carte, dessinée par les lasers).
 # Espace : étape suivante. Retour arrière : étape d'avant.
 
 const CarteLaser := preload("res://scripts/carte_laser.gd")
+const CartePapier := preload("res://scripts/carte_papier.gd")
 const Journal := preload("res://scripts/journal.gd")
 const Atelier := preload("res://scripts/atelier.gd")
 const STEPS := ["JOURNAL", "ATELIER", "CHARGEURS", "CARTE"]
@@ -16,6 +18,8 @@ var game: Node
 var player: CharacterBody3D
 var journal: Control
 var atelier: Control
+var paper: Control
+var laser: bool = false          # vrai : la carte est montrée par les lasers
 var backdrop: TextureRect        # l'atelier, derrière les chargeurs
 var report: Dictionary = {}
 var auto_time: float = 0.0       # plus grand que 0 : les étapes passent toutes seules (tests)
@@ -26,6 +30,7 @@ var filled: int = 0
 var note: String = ""
 var table: Node3D
 var cam_home: Transform3D
+var lean: Tween
 var hidden_hud: Array = []
 var veil: ColorRect
 var head: RichTextLabel
@@ -49,7 +54,9 @@ func _ready() -> void:
 	atelier = Atelier.new()
 	atelier.set("player", player)
 	atelier.set("game", game)
-	for screen in [journal, atelier]:
+	paper = CartePapier.new()
+	paper.set("game", game)
+	for screen in [journal, atelier, paper]:
 		add_child(screen)
 		_place(screen, 0.0, 0.0, 1.0, 1.0)
 		(screen as Control).visible = false
@@ -135,15 +142,36 @@ func _enter() -> void:
 		atelier.call("open")
 	if step == 2:
 		veil.color = Color(0, 0, 0.03, 0.72)
-	if step == 2:
 		_fill()
 	if step == 3:
-		veil.color = Color(0, 0.03, 0.01, 0.6)
-		_place(veil, 0.67, 0.0, 1.0, 1.0)
-		_place(head, 0.685, 0.03, 0.99, 0.15)
-		_place(body, 0.685, 0.16, 0.99, 0.8)
-		_place(foot, 0.685, 0.81, 0.99, 1.0)
-		_open_table()
+		laser = false
+		paper.set("world", game.get("world"))
+		paper.call("start", player.global_position)
+		_show_map()
+	_refresh()
+
+
+func _show_map() -> void:
+	# La carte du soir : le parchemin, ou la table des lasers
+	paper.visible = not laser
+	head.visible = laser
+	body.visible = laser
+	if not laser:
+		_place(foot, 0.02, 0.95, 0.98, 1.0)
+		return
+	veil.color = Color(0, 0.03, 0.01, 0.6)
+	_place(veil, 0.67, 0.0, 1.0, 1.0)
+	_place(head, 0.685, 0.03, 0.99, 0.15)
+	_place(body, 0.685, 0.16, 0.99, 0.8)
+	_place(foot, 0.685, 0.81, 0.99, 1.0)
+	_open_table()
+
+
+func switch_map() -> void:
+	if laser:
+		_close_table()
+	laser = not laser
+	_show_map()
 	_refresh()
 
 
@@ -157,7 +185,13 @@ func _leave() -> void:
 		filling = false
 		filled += int(player.call("fill_magazines"))
 	if step == 3:
-		_close_table()
+		if laser:
+			_close_table()
+		paper.visible = false
+		# Sans étape choisie, on marche demain vers la destination montrée par la flèche
+		var plan: Array = game.get("plan")
+		if go == 1 and auto_time <= 0.0 and plan.is_empty() and int(paper.get("aim")) >= 0:
+			plan.append(int(paper.get("aim")))
 
 
 # ---------------------------------------------------------------- touches
@@ -167,9 +201,17 @@ func _input(event: InputEvent) -> void:
 		return
 	if step == 3 and event is InputEventMouseMotion:
 		var by := (event as InputEventMouseMotion).relative
-		table.call("move_cursor", by * 1.3)
+		(table if laser else paper).call("move_cursor", by * 1.3)
 		_refresh()
-	elif event.is_action_pressed("jump"):
+	elif step == 3 and event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_L:
+		switch_map()
+	elif step == 3 and not laser and (event.is_action_pressed("move_left") or event.is_action_pressed("ui_left")):
+		paper.call("turn", -1)
+		_refresh()
+	elif step == 3 and not laser and (event.is_action_pressed("move_right") or event.is_action_pressed("ui_right")):
+		paper.call("turn", 1)
+		_refresh()
+	elif event.is_action_pressed("jump") or (event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_ENTER):
 		# Le journal : une première fois pour tout montrer, une deuxième pour tourner la page
 		if step != 0 or not bool(journal.call("finish")):
 			go = 1
@@ -196,7 +238,7 @@ func _process(delta: float) -> void:
 func act() -> void:
 	# E : ajouter ou enlever une étape de la marche
 	if step == 3:
-		toggle_stop(int(table.get("hovered")))
+		toggle_stop(int(table.get("hovered")) if laser else int(paper.get("aim")))
 
 
 # ---------------------------------------------------------------- 3 : les chargeurs
@@ -251,7 +293,7 @@ func _open_table() -> void:
 	# On se penche au-dessus de la table ; elle reste à gauche, le plan s'écrit à droite
 	var eye := table.to_global(Vector3(0.45, 2.22, 0.36))
 	var view := Transform3D(Basis.IDENTITY, eye).looking_at(table.to_global(Vector3(0.45, 0.86, 0.03)), Vector3.UP)
-	var lean := create_tween()
+	lean = create_tween()
 	lean.tween_property(cam, "global_transform", view, 0.9).set_trans(Tween.TRANS_SINE)
 
 
@@ -274,6 +316,7 @@ func _free_side(feet: Vector3) -> float:
 
 func _close_table() -> void:
 	var cam: Camera3D = player.get("camera")
+	lean.kill()      # si on ferme vite, la caméra ne doit pas continuer à se pencher
 	cam.transform = cam_home
 	table.queue_free()
 	table = null
@@ -350,8 +393,12 @@ func _refresh() -> void:
 			body.text = _mags_text()
 			foot.text = "[center]Espace : continuer   ·   %s[/center]" % back
 		3:
-			body.text = _plan_text()
-			foot.text = "[font_size=16]Souris ou WASD : viser\nE ou clic : ajouter / enlever\nEspace : dormir jusqu'au matin\n%s[/font_size]" % back
+			if laser:
+				body.text = _plan_text()
+				foot.text = "[font_size=16]Souris ou WASD : viser\nE ou clic : ajouter / enlever\nL : parchemin   ·   Espace : dormir\n%s[/font_size]" % back
+			else:
+				paper.set("march", _march_text())
+				foot.text = "[center][font_size=16]A/D ou souris : destination   ·   E ou clic : ajouter / enlever une étape   ·   L : carte au laser   ·   Espace : partir, le matin se lève   ·   Retour arrière : chargeurs[/font_size][/center]"
 
 
 func _mags_text() -> String:
@@ -367,6 +414,13 @@ func _mags_text() -> String:
 		out += "\n\n"
 	out += "[center][color=#ffd24a]%s[/color][/center]" % ("Remplissage..." if filling else "Tout est plein pour demain.   Chargeurs remplis : %d" % filled)
 	return out
+
+
+func _march_text() -> String:
+	var plan: Array = game.get("plan")
+	var m := _march(plan if not plan.is_empty() else ([paper.get("aim")] if int(paper.get("aim")) >= 0 else []))
+	var minutes := int(float(m[1]) * 60.0)
+	return "%d h %02d de marche%s" % [minutes / 60, minutes % 60, " : trop long !" if float(m[1]) > 12.0 else ""]
 
 
 func _plan_text() -> String:

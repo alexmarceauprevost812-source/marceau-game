@@ -141,7 +141,32 @@ func _initialize() -> void:
 	_check("tous les chargeurs sont pleins", full and int(soir.get("filled")) == 4)
 	var before := cam.transform
 	await _press("jump")
-	_check("4 : la carte au laser", await _until_step(3))
+	_check("4 : la carte sur parchemin", await _until_step(3))
+	var paper: Control = soir.get("paper")
+	await _wait(60)
+	var here_places: Array = (main.get("world") as Node).get("places")
+	_check("destination proposée : un village ennemi", String(here_places[int(paper.get("aim"))]["type"]) == "village" and paper.visible)
+	await _shot("parchemin")
+	var first_aim := int(paper.get("aim"))
+	await _press("move_right")
+	_check("D : autre destination", int(paper.get("aim")) != first_aim)
+	await _press("move_left")
+	_check("A : retour à la première", int(paper.get("aim")) == first_aim)
+	soir.set("go", 1)
+	soir.call("_leave")
+	_check("en partant, la destination devient le plan", (main.get("plan") as Array) == [first_aim])
+	(main.get("plan") as Array).clear()
+	soir.set("go", 0)
+	soir.call("_enter")
+	await _press("interact")
+	_check("E : étape ajoutée", (main.get("plan") as Array) == [first_aim])
+	await _press("interact")
+	_check("E encore : étape enlevée", (main.get("plan") as Array).is_empty())
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_L
+	key.pressed = true
+	soir.call("_input", key)
+	_check("L : la carte au laser", bool(soir.get("laser")) and not paper.visible and soir.get("table") != null)
 	await _wait(75)
 	await _shot("laser_dessine")
 	await _wait(80)
@@ -159,6 +184,14 @@ func _initialize() -> void:
 		await _press("interact")
 	_check("trois étapes dans le plan", (main.get("plan") as Array) == stops)
 	await _shot("carte")
+	soir.call("_input", key)
+	await _wait(60)
+	await _shot("parchemin_etapes")
+	soir.call("_input", key)
+	await _wait(5)
+	table = soir.get("table")
+	var last_stop: Vector3 = places[stops[2]]["pos"]
+	table.call("move_cursor", Vector2(last_stop.x, last_stop.z) - (table.get("cursor") as Vector2))
 	await _press("interact")
 	_check("E encore : l'étape est enlevée", (main.get("plan") as Array).size() == 2)
 	await _press("jump")
@@ -169,6 +202,9 @@ func _initialize() -> void:
 	_check("plan et arme modifiée sauvegardés", (data["plan"] as Array).size() == 2 and int(data["weapons"][0]["levels"]["ressort"]) == 3)
 	await _wait(70)
 	await _shot("matin")
+	for i in range(places.size()):
+		if i % 2 == 0 and not (main.get("discovered") as Array).has(i):
+			(main.get("discovered") as Array).append(i)
 	(main.get("map_view") as Control).visible = true
 	await _shot("carte_m")
 	(main.get("map_view") as Control).visible = false
