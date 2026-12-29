@@ -1,10 +1,12 @@
 extends Control
 # Le menu du soir, au camp de survie. Quatre étapes, toujours dans cet ordre (décidé par Alex) :
-# 1 le rapport de la journée, 2 les armes, 3 les chargeurs, 4 la carte au laser pour planifier demain.
+# 1 le journal écrit à la main, 2 l'atelier des armes, 3 les chargeurs, 4 la carte au laser pour planifier demain.
 # Espace : étape suivante. Retour arrière : étape d'avant.
 
 const CarteLaser := preload("res://scripts/carte_laser.gd")
-const STEPS := ["RAPPORT", "ARMES", "CHARGEURS", "CARTE"]
+const Journal := preload("res://scripts/journal.gd")
+const Atelier := preload("res://scripts/atelier.gd")
+const STEPS := ["JOURNAL", "ATELIER", "CHARGEURS", "CARTE"]
 const MAX_STOPS := 6
 const WALK := 5.5                # vitesse de marche du joueur (mètres par seconde)
 const GREY := "#9aa4ad"
@@ -12,19 +14,18 @@ const KIND_NAMES := {"camp54": "Ton camp", "village": "Village", "camp": "Camp e
 
 var game: Node
 var player: CharacterBody3D
-var etabli: Control
-var report: String = ""
+var journal: Control
+var atelier: Control
+var backdrop: TextureRect        # l'atelier, derrière les chargeurs
+var report: Dictionary = {}
 var auto_time: float = 0.0       # plus grand que 0 : les étapes passent toutes seules (tests)
 var step: int = -1
 var go: int = 0                  # 1 : étape suivante, -1 : étape d'avant
-var selected: int = 0
 var filling: bool = false
 var filled: int = 0
-var bench_open: bool = false
 var note: String = ""
 var table: Node3D
 var cam_home: Transform3D
-var lamp: OmniLight3D
 var hidden_hud: Array = []
 var veil: ColorRect
 var head: RichTextLabel
@@ -34,9 +35,24 @@ var foot: RichTextLabel
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop = TextureRect.new()
+	backdrop.texture = load("res://assets/journal/atelier_fond.png")
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	_place(backdrop, 0.0, 0.0, 1.0, 1.0)
 	veil = ColorRect.new()
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(veil)
+	journal = Journal.new()
+	atelier = Atelier.new()
+	atelier.set("player", player)
+	atelier.set("game", game)
+	for screen in [journal, atelier]:
+		add_child(screen)
+		_place(screen, 0.0, 0.0, 1.0, 1.0)
+		(screen as Control).visible = false
 	head = _text(20)
 	body = _text(20)
 	foot = _text(18)
@@ -66,11 +82,10 @@ func _place(c: Control, left: float, top: float, right: float, bottom: float) ->
 	c.offset_bottom = 0
 
 
-func run(text: String, auto: float) -> void:
+func run(day_report: Dictionary, auto: float) -> void:
 	# Déroule les quatre étapes ; se termine quand le joueur va dormir
-	report = text
+	report = day_report
 	auto_time = auto
-	selected = maxi(0, _owned().find(int(player.get("current"))))
 	filled = 0
 	note = ""
 	visible = true
@@ -105,16 +120,21 @@ func _enter() -> void:
 	_place(head, 0.03, 0.03, 0.97, 0.12)
 	_place(body, 0.2, 0.27, 0.8, 0.92)
 	_place(foot, 0.03, 0.93, 0.97, 1.0)
+	journal.visible = step == 0
+	backdrop.visible = step == 2
+	head.visible = step != 0
+	body.visible = step >= 2
+	foot.visible = step != 0
 	if step == 0:
-		_place(body, 0.12, 0.3, 0.88, 0.92)      # la lune reste visible au-dessus
-	if step == 1 and lamp == null:
-		# Une lampe de camp éclaire l'arme quand on la modifie
-		lamp = OmniLight3D.new()
-		lamp.light_color = Color(1.0, 0.85, 0.65)
-		lamp.light_energy = 0.8
-		lamp.omni_range = 2.5
-		lamp.position = Vector3(0.5, 0.5, 0.1)
-		(player.get("camera") as Node3D).add_child(lamp)
+		journal.modulate.a = 0.0
+		create_tween().tween_property(journal, "modulate:a", 1.0, 0.6)
+		journal.call("write", report)
+	if step == 1:
+		_place(head, 0.25, 0.02, 0.62, 0.07)
+		_place(foot, 0.02, 0.95, 0.98, 1.0)
+		atelier.call("open")
+	if step == 2:
+		veil.color = Color(0, 0, 0.03, 0.72)
 	if step == 2:
 		_fill()
 	if step == 3:
@@ -128,13 +148,10 @@ func _enter() -> void:
 
 
 func _leave() -> void:
+	if step == 0:
+		journal.call("finish")
 	if step == 1:
-		if bench_open:
-			etabli.call("close")
-			_bench_closed()
-		if lamp != null:
-			lamp.queue_free()
-			lamp = null
+		atelier.call("close")
 	if step == 2:
 		# On ne part jamais avec un chargeur vide, même si on passe vite
 		filling = false
@@ -146,37 +163,29 @@ func _leave() -> void:
 # ---------------------------------------------------------------- touches
 
 func _input(event: InputEvent) -> void:
-	if bench_open and not etabli.visible:
-		_bench_closed()
-	if not visible or step < 0 or bench_open:
+	if not visible or step < 0:
 		return
 	if step == 3 and event is InputEventMouseMotion:
 		var by := (event as InputEventMouseMotion).relative
 		table.call("move_cursor", by * 1.3)
 		_refresh()
 	elif event.is_action_pressed("jump"):
-		go = 1
+		# Le journal : une première fois pour tout montrer, une deuxième pour tourner la page
+		if step != 0 or not bool(journal.call("finish")):
+			go = 1
 	elif event is InputEventKey and event.is_pressed() and (event as InputEventKey).physical_keycode == KEY_BACKSPACE:
 		if step > 0:
 			go = -1
 	elif event.is_action_pressed("interact") or (step == 3 and event.is_action_pressed("shoot")):
 		act()
-	elif event.is_action_pressed("skin"):
-		paint()
-	elif step != 3 and event.is_action_pressed("move_forward"):
-		choose(-1)
-	elif step != 3 and event.is_action_pressed("move_back"):
-		choose(1)
 	else:
 		return
 	get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
-	if not visible and not bench_open:
+	if not visible:
 		return
-	if bench_open and not etabli.visible:
-		_bench_closed()
 	if step == 3 and table != null:
 		var move := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		if move != Vector2.ZERO:
@@ -184,43 +193,13 @@ func _process(delta: float) -> void:
 			_refresh()
 
 
-func choose(by: int) -> void:
-	if step == 1:
-		selected = posmod(selected + by, maxi(1, _owned().size()))
-		_refresh()
-
-
 func act() -> void:
-	# E : ouvrir l'établi, ou ajouter / enlever une étape de la marche
-	if step == 1:
-		var owned := _owned()
-		if owned.is_empty():
-			return
-		player.call("_select", owned[selected])
-		etabli.set("stay_frozen", true)
-		bench_open = true
-		etabli.call("open")
-		if not etabli.visible:
-			_bench_closed()
-	elif step == 3:
+	# E : ajouter ou enlever une étape de la marche
+	if step == 3:
 		toggle_stop(int(table.get("hovered")))
 
 
-func paint() -> void:
-	var owned := _owned()
-	if step == 1 and not owned.is_empty():
-		player.call("_next_skin", (player.get("weapons") as Array)[owned[selected]])
-		_refresh()
-
-
-func _bench_closed() -> void:
-	bench_open = false
-	etabli.set("stay_frozen", false)
-	player.set("frozen", true)
-	_refresh()
-
-
-# ---------------------------------------------------------------- 2 et 3 : armes et chargeurs
+# ---------------------------------------------------------------- 3 : les chargeurs
 
 func _owned() -> Array[int]:
 	var out: Array[int] = []
@@ -360,35 +339,19 @@ func _refresh() -> void:
 	for i in range(STEPS.size()):
 		crumbs.append(("[b][color=#ffd24a]%d %s[/color][/b]" if i == step else "[color=#8d969e]%d %s[/color]") % [i + 1, STEPS[i]])
 	var small := step == 3
-	head.text = "[center]%s[/center]" % ("[font_size=15]" + "  ".join(PackedStringArray(crumbs)) + "[/font_size]" if small else "      ".join(PackedStringArray(crumbs)))
+	head.text = "[center]%s[/center]" % ("[font_size=15]" + "  ".join(PackedStringArray(crumbs)) + "[/font_size]" if small else ("[font_size=15]" + "   ".join(PackedStringArray(crumbs)) + "[/font_size]" if step == 1 else "      ".join(PackedStringArray(crumbs))))
 	var back := "" if step == 0 else "Retour arrière : étape d'avant"
 	match step:
 		0:
-			body.text = "[center]%s[/center]" % report
-			foot.text = "[center]Espace : continuer[/center]"
+			pass   # le journal écrit tout lui-même
 		1:
-			body.text = _weapons_text()
-			foot.text = "[center]W/S : choisir   ·   E : modifier   ·   C : peinture   ·   Espace : continuer   ·   %s[/center]" % back
+			foot.text = "[center][font_size=16]W/S : morceau   ·   A/D : changer   ·   1 à 6 : arme   ·   R : monter / démonter   ·   C : peinture   ·   Espace : continuer   ·   Retour arrière : journal[/font_size][/center]"
 		2:
 			body.text = _mags_text()
 			foot.text = "[center]Espace : continuer   ·   %s[/center]" % back
 		3:
 			body.text = _plan_text()
 			foot.text = "[font_size=16]Souris ou WASD : viser\nE ou clic : ajouter / enlever\nEspace : dormir jusqu'au matin\n%s[/font_size]" % back
-
-
-func _weapons_text() -> String:
-	var owned := _owned()
-	var out := "[center][b]MODIFIER TES ARMES[/b][/center]\n\n"
-	if owned.is_empty():
-		return out + "[center]Tu n'as pas encore d'arme.[/center]"
-	var skins: Array = player.get("SKINS")
-	for n in range(owned.size()):
-		var w: Dictionary = (player.get("weapons") as Array)[owned[n]]
-		var here := n == selected
-		out += "%s[b][color=%s]%s[/color][/b]   [color=%s]%s[/color]\n" % ["[color=#ffd24a]►[/color] " if here else "     ", "#ffffff" if here else "#b8c0c6", w["name"], GREY, w["era"]]
-		out += "          [color=%s]Dégâts %d   ·   %d coups/min   ·   %d balles   ·   peinture : %s[/color]\n\n" % ["#e8e2c8" if here else "#7e878e", int(round(float(w["damage"]))), int(round(60.0 / float(w["interval"]))), int(w["mag"]), skins[int(w["skin"])]["name"]]
-	return out
 
 
 func _mags_text() -> String:

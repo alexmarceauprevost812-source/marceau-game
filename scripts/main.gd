@@ -62,6 +62,9 @@ var team: int = 0                 # hommes qui suivent le joueur
 var fort_built: int = 0
 var today_saved: int = 0
 var today_kills: int = 0
+var today_soldiers: int = 0
+var today_villages: Array[String] = []
+var found_today: Dictionary = {"coffres": [], "soldats": [], "ailleurs": []}   # ce qu'on a trouvé, pour le journal
 var xp: int = 0                   # expérience : monte le niveau personnel
 var save_path: String = "user://sauvegarde.json"
 var loaded: Dictionary = {}       # sauvegarde lue au démarrage (vide = nouvelle partie)
@@ -184,7 +187,6 @@ func _ready() -> void:
 	soir = SoirScript.new()
 	soir.set("game", self)
 	soir.set("player", player)
-	soir.set("etabli", etabli)
 	hud.add_child(soir)
 	soir.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	soir.visible = false
@@ -557,7 +559,7 @@ func _add_pickup(index: int, pos: Vector3, spin: bool) -> void:
 	next_pickup_id += 1
 
 
-func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color) -> void:
+func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color, from: String = "ailleurs") -> void:
 	# Une pièce d'arme à trouver : une petite boîte qui tourne, avec son nom au-dessus
 	var node := Node3D.new()
 	node.position = pos
@@ -580,7 +582,7 @@ func _add_mod_pickup(kind: String, label: String, pos: Vector3, color: Color) ->
 	tag.pixel_size = 0.005
 	tag.modulate = Color(1, 0.9, 0.4)
 	node.add_child(tag)
-	pickups.append({"node": node, "index": -1, "pos": pos, "spin": true, "mod": kind, "label": label, "id": next_pickup_id, "chest": -1})
+	pickups.append({"node": node, "index": -1, "pos": pos, "spin": true, "mod": kind, "label": label, "id": next_pickup_id, "chest": -1, "from": from})
 	next_pickup_id += 1
 
 
@@ -770,13 +772,15 @@ func _take_pickup(i: int) -> void:
 			world.call("refuse_container", (world.get("chests") as Array)[chest_no]["model"])
 			return
 		world.call("open_chest", chest_no, _loot_node(loot))
+		note_found("coffres", _found_name(loot, ""))
 		if loot.begins_with("piece_"):
-			hud.call("show_message", "Dans le coffre : une pièce d'OR (%s). Monte-la à un établi (T)." % PIECE_LABELS[loot.split("_")[1]])
+			hud.call("show_message", "Dans le coffre : une pièce d'OR (%s). Monte-la ce soir, à l'atelier." % PIECE_LABELS[loot.split("_")[1]])
 		elif loot == "mag_court":
-			hud.call("show_message", "Dans le coffre : un chargeur court. Monte-le à un établi (T).")
+			hud.call("show_message", "Dans le coffre : un chargeur court. Monte-le ce soir, à l'atelier.")
 		else:
 			hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
 		if int(player.call("add_plates", 1)) > 0:
+			note_found("coffres", "plaque d'armure")
 			hud.call("show_message", String((hud.get("message_label") as Label).text) + "\nEt une plaque d'armure (X).")
 		_add_xp(25)
 	elif mod != "" and not mod.begins_with("elite_"):
@@ -786,7 +790,7 @@ func _take_pickup(i: int) -> void:
 			hud.call("show_message", refusal)
 			return
 		if mod.begins_with("piece_"):
-			hud.call("show_message", "%s ramassé. Monte cette pièce à un établi (T), dans un chalet de chasse." % pick["label"])
+			hud.call("show_message", "%s : à monter ce soir à l'atelier, ou à un établi (T)." % pick["label"])
 		elif mod.begins_with("plaque"):
 			hud.call("show_message", "Plaque d'armure ramassée (%d en réserve). X pour la mettre." % int(player.get("plates")))
 		elif mod == "chargeur_vide":
@@ -798,6 +802,10 @@ func _take_pickup(i: int) -> void:
 		_add_xp(25)
 	if pick["node"] != null:
 		(pick["node"] as Node3D).queue_free()
+		if mod != "":
+			note_found(String(pick.get("from", "ailleurs")), _found_name(mod, String(pick["label"])))
+		elif started:
+			note_found("ailleurs", String((player.get("weapons") as Array)[int(pick["index"])]["name"]))
 	taken.append(int(pick["id"]))
 	pickups.remove_at(i)
 	hud.call("set_hint", "")
@@ -1129,6 +1137,7 @@ func _try_free_village(i: int) -> void:
 		return
 	village_state[i] = 2
 	world.call("village_freed", i)
+	today_villages.append(String((world.get("VILLAGES") as Array)[i]["name"]))
 	_gain("village")
 	_add_xp(200)
 	_refresh_goals()
@@ -1343,7 +1352,7 @@ func _on_elite_died(e: CharacterBody3D) -> void:
 		var kind: String = kinds[elite_drop_count % kinds.size()]
 		elite_drop_count += 1
 		var at := e.global_position
-		_add_mod_pickup(kind, String(ELITE_MODS[kind][0]), Vector3(at.x, 1.0, at.z), Color(1.0, 0.75, 0.1))
+		_add_mod_pickup(kind, String(ELITE_MODS[kind][0]), Vector3(at.x, 1.0, at.z), Color(1.0, 0.75, 0.1), "soldats")
 	if elite_left <= 0:
 		hud.call("show_message", "Renforts d'élite éliminés !")
 
@@ -1376,14 +1385,16 @@ func _drop_piece(at: Vector3, level: int) -> bool:
 	if missing.is_empty():
 		return false
 	var piece_name: String = missing[rng.randi_range(0, missing.size() - 1)]
-	_add_mod_pickup("piece_%s_%d" % [piece_name, level], "%s niveau %s" % [PIECE_LABELS[piece_name], LEVEL_LABELS[level]], Vector3(at.x, 1.0, at.z), LEVEL_COLORS[level])
+	_add_mod_pickup("piece_%s_%d" % [piece_name, level], "%s niveau %s" % [PIECE_LABELS[piece_name], LEVEL_LABELS[level]], Vector3(at.x, 1.0, at.z), LEVEL_COLORS[level], "soldats")
 	return true
 
 
 func _on_soldier_down(e: CharacterBody3D, is_elite: bool) -> void:
+	if by_player:
+		today_soldiers += 1
 	# Souvent une plaque d'armure ; toujours pour les soldats d'élite
 	if is_elite or rng.randf() < 0.35:
-		_add_mod_pickup("plaque", "Plaque d'armure", Vector3(e.global_position.x - 0.7, 1.0, e.global_position.z - 0.5), Color(0.3, 0.42, 0.55))
+		_add_mod_pickup("plaque", "Plaque d'armure", Vector3(e.global_position.x - 0.7, 1.0, e.global_position.z - 0.5), Color(0.3, 0.42, 0.55), "soldats")
 	# Soldats ordinaires : parfois une pièce bleue. Soldats d'élite : souvent une pièce rouge.
 	if rng.randf() < (0.4 if is_elite else 0.15):
 		_drop_piece(e.global_position + Vector3(0.8, 0, 0.5), 3 if is_elite else 2)
@@ -1722,7 +1733,7 @@ func open_book() -> void:
 
 	# Sauvegarde : la partie reprendra au matin du jour suivant
 	xp += 100   # une journée de plus de survie
-	var summary := _day_summary()
+	var report := _day_report()
 	save_game(day + 1)
 
 	# On lève les yeux vers la lune
@@ -1737,8 +1748,8 @@ func open_book() -> void:
 		player.rotation.y = lerp_angle(yaw_from, yaw_to, k)
 		cam.rotation.x = lerpf(pitch_from, pitch_to, k), 0.0, 1.0, 2.0).set_trans(Tween.TRANS_SINE)
 	await get_tree().create_timer(2.2).timeout
-	# Le menu du soir : rapport, armes, chargeurs, puis la carte au laser
-	await soir.run(summary, summary_time / 4.0 if evening_auto else 0.0)
+	# Le menu du soir : journal, atelier des armes, chargeurs, puis la carte au laser
+	await soir.run(report, summary_time / 4.0 if evening_auto else 0.0)
 	save_game(day + 1)   # avec les armes modifiées et le plan de marche
 
 	# Le matin se lève : nouvelle journée, plus dure que la précédente
@@ -1751,6 +1762,9 @@ func open_book() -> void:
 		alarm_state[i] = 0
 	today_saved = 0
 	today_kills = 0
+	today_soldiers = 0
+	today_villages.clear()
+	found_today = {"coffres": [], "soldats": [], "ailleurs": []}
 	player.call("rest")
 	var back := create_tween()
 	back.tween_property(cam, "rotation:x", 0.0, 0.8)
@@ -1769,23 +1783,52 @@ func open_book() -> void:
 	hud.call("show_message", "La sirène hurle : jour %d. Les infectés sont plus nombreux et plus rapides." % day)
 
 
-func _day_summary() -> String:
+func note_found(where: String, what: String) -> void:
+	# Pour la page de droite du journal : ce qu'on a trouvé, et où
+	(found_today[where] as Array).append(what)
+
+
+func _found_name(mod: String, label: String) -> String:
+	# Le nom écrit à la main dans le journal
+	if mod.begins_with("piece_"):
+		var bits := mod.split("_")
+		var female := bits[1] in ["culasse", "detente", "crosse"]
+		var color: String = ["", "grise" if female else "gris", "bleue" if female else "bleu", "rouge", "en or"][int(bits[2])]
+		return "%s %s" % [String(PIECE_LABELS[bits[1]]).to_lower(), color]
+	if mod == "mag_court":
+		return "chargeur court"
+	if LOOT_NAMES.has(mod):
+		return String(LOOT_NAMES[mod]).trim_prefix("une ").trim_prefix("un ")
+	return label.to_lower()
+
+
+func _day_report() -> Dictionary:
+	# Le rapport de la journée, pour le journal (page de gauche : 18 lignes au maximum)
 	var lines: Array[String] = [
-		"JOUR %d TERMINÉ" % day,
-		"Ton niveau : %d" % level(),
+		"Le soir, au camp de survie.",
 		"",
-		"Survivants sauvés aujourd'hui : %d   (en tout %d / %d)" % [today_saved, found_count(), site_state.size()],
-		"Villages repris : %d / %d   ·   Ferraille : %d" % [freed_count(), village_state.size(), ferraille],
-		"Camps ennemis détruits : %d / %d" % [cleared_count(), camp_state.size()],
-		"Infectés éliminés aujourd'hui : %d" % today_kills,
-		"",
-		"Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes" % [refugees, builders, guards],
-		"Ton équipe : %d" % team,
-		"Depuis le début : %d sauvés, %d éliminés" % [saved, score],
-		"",
-		"Partie sauvegardée",
+		"Infectés éliminés : %d" % (today_kills - today_soldiers),
+		"Soldats éliminés : %d" % today_soldiers,
+		"Survivants sauvés : %d" % today_saved,
 	]
-	return "\n".join(PackedStringArray(lines))
+	for title in today_villages:
+		lines.append("Village repris : %s" % title)
+	lines.append_array([
+		"Villages libres : %d sur %d" % [freed_count(), village_state.size()],
+		"Camps ennemis détruits : %d sur %d" % [cleared_count(), camp_state.size()],
+		"Ferraille : %d   ·   Niveau %d" % [ferraille, level()],
+		"",
+		"Camp 54 : %d réfugiés," % refugees,
+		"%d bâtisseurs, %d gardes" % [builders, guards],
+		"Mon équipe : %d" % team,
+		"",
+		"La nuit, personne ne nous voit.",
+		"Pour notre pays, pour nos frères.",
+	])
+	var tomorrow := ""
+	if not plan.is_empty():
+		tomorrow = String((world.get("places") as Array)[plan[0]]["name"])
+	return {"titre": "Jour %d" % day, "jour": "\n".join(PackedStringArray(lines.slice(0, 18))), "trouve": found_today, "demain": tomorrow}
 
 
 func save_game(next_day: int) -> void:

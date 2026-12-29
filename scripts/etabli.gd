@@ -16,7 +16,6 @@ const GREEN := "#4be36a"
 const RED := "#ff5a4d"
 
 var player: Node3D
-var stay_frozen: bool = false  # vrai le soir : le joueur reste au camp de survie après l'établi
 const ACCESSORIES := {
 	"viseur": ["Viseur", "2 fois plus précis", "viseur_point_rouge", "attache_viseur", Vector3(0, 0.07, 0)],
 	"poignee": ["Poignée", "−40 % de recul", "poignee_verticale", "attache_poignee", Vector3(0, -0.07, 0)],
@@ -126,7 +125,7 @@ func close() -> void:
 		display_anim = null
 	var w := _weapon()
 	(w["model"] as Node3D).visible = true
-	player.set("frozen", stay_frozen)
+	player.set("frozen", false)
 	player.call("_refresh_hud")
 
 
@@ -162,12 +161,12 @@ func _dress_display() -> void:
 			node.name = "accessoire"
 			where.add_child(node)
 			# Il arrive de l'extérieur et se pose
-			node.position = (info[4] as Vector3) * 1.6
-			node.create_tween().tween_property(node, "position", (info[4] as Vector3) if apart else Vector3.ZERO, 0.35).set_trans(Tween.TRANS_SINE)
+			node.position = _acc_offset(kind) * 1.6
+			node.create_tween().tween_property(node, "position", _acc_offset(kind) if apart else Vector3.ZERO, 0.35).set_trans(Tween.TRANS_SINE)
 		elif not kinds.has(kind) and shown != null:
 			shown.name = "enleve"
 			var off := shown.create_tween()
-			off.tween_property(shown, "position", (info[4] as Vector3) * 2.2, 0.3).set_trans(Tween.TRANS_SINE)
+			off.tween_property(shown, "position", _acc_offset(kind) * 2.2, 0.3).set_trans(Tween.TRANS_SINE)
 			off.tween_callback(shown.queue_free)
 
 
@@ -199,6 +198,15 @@ func _apart_offset(piece: Node3D) -> Vector3:
 	return out
 
 
+func _lift() -> float:
+	# Le morceau choisi s'écarte un peu plus que les autres
+	return 1.45
+
+
+func _acc_offset(kind: String) -> Vector3:
+	return ACCESSORIES[kind][4]
+
+
 func take_apart() -> void:
 	# R : toute l'arme se démonte en morceaux, ou se remonte
 	_learn_homes()
@@ -214,20 +222,20 @@ func _slide_all(time: float) -> void:
 	if moves != null:
 		moves.kill()
 	moves = create_tween().set_parallel(true)
-	if not _weapon().has("handgun"):
+	if not _weapon().has("handgun") and display.get_parent() == player.get("camera"):
 		# Une arme longue en morceaux prend plus de place : on la recule un peu
 		moves.tween_property(display, "position", Vector3(-0.56, 0.0, -1.1) if apart else Vector3(-0.45, 0.0, -0.86), time)
 	for p in homes:
 		var goal: Vector3 = homes[p]
 		if apart:
 			# Le morceau choisi s'écarte un peu plus que les autres
-			goal += _apart_offset(p) * (1.45 if String((p as Node).name) == rows[selected] else 1.0)
+			goal += _apart_offset(p) * (_lift() if String((p as Node).name) == rows[selected] else 1.0)
 		moves.tween_property(p, "position", goal, time).set_trans(Tween.TRANS_CUBIC)
 	var gun := display.get_child(0) as Node3D
 	for kind in ACCESSORIES:
 		var node := gun.get_node_or_null("%s/accessoire" % ACCESSORIES[kind][3]) as Node3D
 		if node != null:
-			moves.tween_property(node, "position", (ACCESSORIES[kind][4] as Vector3) if apart else Vector3.ZERO, time)
+			moves.tween_property(node, "position", _acc_offset(kind) if apart else Vector3.ZERO, time)
 
 
 func _swap_piece(row: String) -> void:
@@ -241,7 +249,7 @@ func _swap_piece(row: String) -> void:
 		_paint_display()
 		return
 	var home: Vector3 = homes[piece]
-	var out := home + _apart_offset(piece) * 1.45
+	var out := home + _apart_offset(piece) * _lift()
 	if moves != null:
 		moves.kill()
 		for p in homes:
