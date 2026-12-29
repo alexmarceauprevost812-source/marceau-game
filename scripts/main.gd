@@ -227,6 +227,7 @@ func _setup_input() -> void:
 	_key("new_game", KEY_N)
 	_key("map", KEY_M)
 	_key("workbench", KEY_T)
+	_key("plate", KEY_X)
 	_mouse("shoot", MOUSE_BUTTON_LEFT)
 	_mouse("spell_fire", MOUSE_BUTTON_RIGHT)
 
@@ -769,6 +770,8 @@ func _take_pickup(i: int) -> void:
 			hud.call("show_message", "Dans le coffre : un chargeur court. Monte-le à un établi (T).")
 		else:
 			hud.call("show_message", "Dans le coffre : %s." % LOOT_NAMES[loot])
+		if int(player.call("add_plates", 1)) > 0:
+			hud.call("show_message", String((hud.get("message_label") as Label).text) + "\nEt une plaque d'armure (X).")
 		_add_xp(25)
 	elif mod != "" and not mod.begins_with("elite_"):
 		# Une pièce : elle reste par terre si l'arme en main ne peut pas la recevoir
@@ -778,6 +781,8 @@ func _take_pickup(i: int) -> void:
 			return
 		if mod.begins_with("piece_"):
 			hud.call("show_message", "%s ramassé. Monte cette pièce à un établi (T), dans un chalet de chasse." % pick["label"])
+		elif mod.begins_with("plaque"):
+			hud.call("show_message", "Plaque d'armure ramassée (%d en réserve). X pour la mettre." % int(player.get("plates")))
 		elif mod == "chargeur_vide":
 			hud.call("show_message", "Chargeur vide ramassé : tu le rempliras ce soir.")
 		elif _is_item(mod):
@@ -849,7 +854,7 @@ func _loot_node(kind: String) -> Node3D:
 
 
 func _is_item(kind: String) -> bool:
-	return kind.begins_with("peinture_") or kind == "sapin" or kind == "chargeur_vide"
+	return kind.begins_with("plaque") or kind.begins_with("peinture_") or kind == "sapin" or kind == "chargeur_vide"
 
 
 func level() -> int:
@@ -872,8 +877,10 @@ func _on_weapon_taken(_index: int) -> void:
 	started = true
 	# (partie reprise : c'est le matin, on laisse la sirène monter d'abord)
 	_stop_siren(0.0 if loaded.is_empty() else MORNING_SIREN)
-	hud.call("show_message", "Reprends le pays, village par village : élimine les ennemis et sauve les survivants. M : la carte.")
+	hud.call("show_message", "Reprends le pays, village par village !\nX : mets tes plaques d'armure   ·   M : la carte")
 	_fill_enemies()
+	if loaded.is_empty():
+		player.call("add_plates", 3)   # le gilet du Camp 54 : trois plaques pour commencer
 	_restore_after_start()
 
 
@@ -1368,6 +1375,9 @@ func _drop_piece(at: Vector3, level: int) -> bool:
 
 
 func _on_soldier_down(e: CharacterBody3D, is_elite: bool) -> void:
+	# Souvent une plaque d'armure ; toujours pour les soldats d'élite
+	if is_elite or rng.randf() < 0.35:
+		_add_mod_pickup("plaque", "Plaque d'armure", Vector3(e.global_position.x - 0.7, 1.0, e.global_position.z - 0.5), Color(0.3, 0.42, 0.55))
 	# Soldats ordinaires : parfois une pièce bleue. Soldats d'élite : souvent une pièce rouge.
 	if rng.randf() < (0.4 if is_elite else 0.15):
 		_drop_piece(e.global_position + Vector3(0.8, 0, 0.5), 3 if is_elite else 2)
@@ -1780,7 +1790,7 @@ func save_game(next_day: int) -> void:
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
-		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"),
+		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"), "armor": player.get("armor"), "plates": player.get("plates"),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -1874,6 +1884,8 @@ func _restore_after_start() -> void:
 		for n in (saved_stock[piece] as Array):
 			levels.append(int(n))
 		stock[String(piece)] = levels
+	player.set("armor", clampf(float(loaded.get("armor", 0.0)), 0.0, 150.0))
+	player.set("plates", clampi(int(loaded.get("plates", 0)), 0, 6))
 	for kind in (loaded.get("acc_stock", {}) as Dictionary):
 		(player.get("acc_stock") as Dictionary)[String(kind)] = int(loaded["acc_stock"][kind])
 	if loaded.has("mag_stock"):

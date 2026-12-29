@@ -70,6 +70,14 @@ const MAG_TYPES := ["court", "normal", "tambour"]
 var piece_data: Dictionary = {}                      # contenu de ameliorations_pieces.json
 var piece_stock: Dictionary = {"ressort": [1], "culasse": [1], "canon": [1], "detente": [1], "crosse": [1]}
 var mag_stock: Array = ["normal"]                    # types de chargeurs trouvés
+const PLATE := 50.0              # solidité d'une plaque d'armure
+const MAX_LAYERS := 3            # couches sur le gilet
+const MAX_PLATES := 6            # plaques de rechange qu'on peut porter
+const PLATE_TIME := 1.1          # secondes pour glisser une plaque dans le gilet
+var armor: float = 0.0           # de 0 à 150 : elle prend les coups avant la santé
+var plates: int = 0
+var plate_time: float = -1.0     # plus grand que 0 : on est en train de mettre une plaque
+var plate_model: Node3D
 var acc_stock: Dictionary = {"viseur": 0, "poignee": 0, "silencieux": 0}   # accessoires démontés, en réserve
 var since_shot: float = 9.0                          # secondes depuis le dernier tir
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
@@ -140,6 +148,7 @@ func _make_sounds() -> void:
 	_add_sound("shot_2040", Sfx.pulse(0.35), -6.0)
 	_add_sound("bolt", Sfx.click(0.09, 900.0), -6.0)
 	_add_sound("mag", Sfx.click(0.12, 420.0), -4.0)
+	_add_sound("plate_break", Sfx.click(0.3, 150.0), 2.0)
 	_add_sound("empty", Sfx.click(0.05, 1600.0), -10.0)
 	_add_sound("shot_silenced", Sfx.gunshot(0.16, 150.0, 0.3), -16.0)
 
@@ -747,6 +756,12 @@ func apply_mod(kind: String) -> String:
 	if kind.begins_with("piece_"):
 		var bits := kind.split("_")
 		return add_piece(bits[1], int(bits[2]))
+	if kind.begins_with("plaque"):
+		# « plaque » ou « plaque_3 » : des plaques d'armure de rechange
+		if add_plates(maxi(1, int(kind.trim_prefix("plaque_")))) == 0:
+			return "Tu portes déjà %d plaques." % MAX_PLATES
+		_play("mag")
+		return ""
 	if kind == "mag_court":
 		if mag_stock.has("court"):
 			return "Tu as déjà un chargeur court."
@@ -919,6 +934,8 @@ func _physics_process(delta: float) -> void:
 	if has_weapon:
 		# Les pièces lourdes et le tambour ralentissent un peu
 		speed *= float(weapons[current]["move"]) * float(weapons[current]["mag_move"])
+	if plate_time >= 0.0:
+		speed *= 0.6   # on marche moins vite en mettant une plaque
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
@@ -940,6 +957,7 @@ func _physics_process(delta: float) -> void:
 		_refresh_hud()
 
 	_update_cast(delta)
+	_update_plate(delta)
 	_update_weapon(delta)
 
 
@@ -966,10 +984,14 @@ func _update_weapon(delta: float) -> void:
 
 	# Changement d'arme
 	for i in range(weapons.size()):
-		if Input.is_action_just_pressed("weapon_%d" % (i + 1)) and i != current:
+		if plate_time < 0.0 and Input.is_action_just_pressed("weapon_%d" % (i + 1)) and i != current:
 			_select(i)
 			return
 
+	if plate_time >= 0.0:
+		# Les deux mains sont prises : ni tir, ni recharge, ni magie
+		_animate_weapon(w, delta)
+		return
 	if Input.is_action_just_pressed("reload"):
 		_start_reload(w)
 	if Input.is_action_just_pressed("skin"):
@@ -1288,7 +1310,7 @@ func _start_cast(kind: String = "fire") -> bool:
 
 func _update_cast(delta: float) -> void:
 	if cast_time < 0.0:
-		cast_lower = move_toward(cast_lower, 0.0, delta * 5.0)
+		cast_lower = move_toward(cast_lower, 1.0 if plate_time >= 0.0 else 0.0, delta * 5.0)
 		return
 	cast_time += delta
 	var t := cast_time
@@ -1435,13 +1457,92 @@ func _spawn_impact(pos: Vector3, color: Color) -> void:
 
 # ---------------------------------------------------------------- vie
 
+func layers() -> int:
+	# Couches encore sur le gilet (une plaque entamée compte)
+	return int(ceilf(armor / PLATE))
+
+
+func add_plates(count: int) -> int:
+	# Range des plaques de rechange. Renvoie combien on a pu en prendre.
+	var got := mini(count, MAX_PLATES - plates)
+	plates += got
+	_refresh_hud()
+	return got
+
+
+func start_plate() -> bool:
+	# Touche X : glisse une plaque dans le gilet
+	if dead or frozen or plate_time >= 0.0 or cast_time >= 0.0 or reload_left > 0.0:
+		return false
+	if armor >= PLATE * MAX_LAYERS:
+		if hud:
+			hud.call("show_message", "Ton gilet a déjà ses 3 couches.")
+		return false
+	if plates <= 0:
+		if hud:
+			hud.call("show_message", "Plus de plaque d'armure. Cherche sur les soldats, dans les coffres ou au magasin.")
+		return false
+	plate_time = 0.0
+	if plate_model == null:
+		plate_model = _build_plate()
+		camera.add_child(plate_model)
+	plate_model.visible = true
+	return true
+
+
+func _build_plate() -> Node3D:
+	# Le modèle de l'autre Claude s'il est là, sinon une plaque simple faite par code
+	var holder_node := Node3D.new()
+	var path := "res://assets/objets/plaque_armure.glb"
+	if ResourceLoader.exists(path):
+		holder_node.add_child((load(path) as PackedScene).instantiate())
+		return holder_node
+	var mk := WeaponModels.new()
+	mk.mats = {1: [], 2: []}
+	mk.box(holder_node, Vector3.ZERO, Vector3(0.24, 0.3, 0.018), Color(0.2, 0.23, 0.2), "steel")
+	mk.box(holder_node, Vector3(0, 0, 0.011), Vector3(0.2, 0.26, 0.006), Color(0.27, 0.3, 0.26), "poly")
+	mk.box(holder_node, Vector3(0, 0.1, 0.016), Vector3(0.12, 0.02, 0.004), Color(0.25, 0.6, 1.0), "poly", 0, Vector3.ZERO, 1.5)
+	return holder_node
+
+
+func _update_plate(delta: float) -> void:
+	if Input.is_action_just_pressed("plate"):
+		start_plate()
+	if plate_time < 0.0:
+		return
+	plate_time += delta
+	var t := clampf(plate_time / PLATE_TIME, 0.0, 1.0)
+	# La plaque monte devant soi, puis rentre dans le gilet
+	var rise := smoothstep(0.0, 0.35, t)
+	var push := smoothstep(0.55, 0.95, t)
+	plate_model.position = Vector3(0.02, -0.55 + 0.33 * rise - 0.32 * push, -0.5 + 0.22 * push)
+	plate_model.rotation = Vector3(-0.35 + 0.6 * push, 0.25 * (1.0 - rise), 0.08)
+	if t < 1.0:
+		return
+	plate_time = -1.0
+	plate_model.visible = false
+	plates -= 1
+	armor = minf(PLATE * MAX_LAYERS, armor + PLATE)
+	_play("mag")
+	_refresh_hud()
+	# Touche gardée enfoncée : on enchaîne avec la plaque suivante
+	if Input.is_action_pressed("plate") and plates > 0 and armor < PLATE * MAX_LAYERS:
+		start_plate()
+
+
 func take_damage(amount: int, _hit_pos: Vector3 = Vector3.ZERO) -> void:
 	if dead:
 		return
-	health = maxf(0.0, health - float(amount))
+	# Les couches d'armure prennent les coups d'abord ; ce qui reste touche la santé
+	var before := layers()
+	var stopped := minf(armor, float(amount))
+	armor -= stopped
+	if layers() < before:
+		_play("plate_break")
+	health = maxf(0.0, health - (float(amount) - stopped))
 	since_hit = 0.0
 	if hud:
-		hud.call("flash_damage")
+		hud.call("flash_armor" if stopped >= float(amount) else "flash_damage")
 	_refresh_hud()
 	if health <= 0.0:
 		dead = true
@@ -1452,6 +1553,7 @@ func take_damage(amount: int, _hit_pos: Vector3 = Vector3.ZERO) -> void:
 func _refresh_hud() -> void:
 	if hud == null or weapons.is_empty():
 		return
+	hud.call("set_armor", armor, PLATE, plates)
 	if has_weapon:
 		var extra := String(SKINS[int(weapons[current]["skin"])]["name"])
 		var mods: Array = weapons[current]["mods"]

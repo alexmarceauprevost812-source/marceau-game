@@ -25,6 +25,9 @@ const RAYONS := {
 		["mod", "peinture_4", "Canne de peinture néon", 50], ["mod", "sapin", "Camouflage sapin", 30],
 		["mod", "peinture_6", "Camouflage neige", 40], ["mod", "peinture_7", "Camouflage orange", 40],
 	],
+	"PROTECTION": [
+		["mod", "plaque_1", "Une plaque d'armure", 20], ["mod", "plaque_3", "Trois plaques d'armure", 50],
+	],
 }
 
 var game: Node
@@ -139,6 +142,8 @@ func owned(item: Array) -> bool:
 	if kind.begins_with("piece_"):
 		var bits := kind.split("_")
 		return ((player.get("piece_stock") as Dictionary)[bits[1]] as Array).has(int(bits[2]))
+	if kind.begins_with("plaque"):
+		return false
 	if kind == "mag_court":
 		return (player.get("mag_stock") as Array).has("court")
 	if kind == "sapin" or kind.begins_with("peinture_"):

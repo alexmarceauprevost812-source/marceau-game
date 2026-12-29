@@ -17,6 +17,8 @@ var channel_label: Label
 var saved_label: Label
 var day_label: Label
 var compass_label: Label
+var armor_label: Label
+var armor_bars: Array[ProgressBar] = []
 var camp_label: Label
 var summary_panel: ColorRect
 var summary_label: Label
@@ -57,6 +59,17 @@ func _ready() -> void:
 	stamina_bar = _bar(left, Color(0.95, 0.8, 0.2), 12)
 	mana_label = _label(left, "MANA 100", 16)
 	mana_bar = _bar(left, Color(0.3, 0.5, 1.0), 12)
+	# Les 3 couches d'armure, juste au-dessus de la vie
+	armor_label = _label(left, "ARMURE", 16)
+	var layers := HBoxContainer.new()
+	layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layers.add_theme_constant_override("separation", 7)
+	left.add_child(layers)
+	for i in range(3):
+		var one := _bar(layers, Color(0.55, 0.8, 1.0), 14)
+		one.custom_minimum_size.x = 82
+		one.value = 0.0
+		armor_bars.append(one)
 	health_label = _label(left, "VIE 100", 20)
 	health_bar = _bar(left, Color(0.3, 0.85, 0.35), 20)
 	left.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
@@ -127,7 +140,7 @@ func _ready() -> void:
 	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
 
 	# Aide (haut droite)
-	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 6 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nL livre du camp de survie (la nuit) · M carte · Échap souris", 14)
+	var help := _label(root, "WASD bouger · Souris viser · Clic tirer · Espace sauter\nMaj courir · R recharger · 1 à 6 armes · C peinture\nClic droit feu (attaque) · Q eau (énergie) · F cœur (santé, lieu sûr) · E prendre / engager\nX plaque d'armure · L livre du camp de survie (la nuit) · M carte · Échap souris", 14)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
@@ -196,6 +209,18 @@ func update_status(health: float, mana: float, weapon: Dictionary, reloading: bo
 		ammo_label.text = "Rechargement..."
 	else:
 		ammo_label.text = "%d / %d" % [int(weapon["ammo"]), int(weapon["reserve"])]
+
+
+func set_armor(armor: float, plate: float, spare: int) -> void:
+	for i in range(armor_bars.size()):
+		armor_bars[i].value = clampf(armor / plate - i, 0.0, 1.0) * 100.0
+	armor_label.text = "ARMURE   ·   %d plaque%s (X)" % [spare, "s" if spare > 1 else ""] if spare > 0 else "ARMURE"
+
+
+func flash_armor() -> void:
+	# L'armure a tout arrêté : voile bleu au lieu de rouge
+	damage_rect.color = Color(0.3, 0.6, 1.0, 0.22)
+	damage_alpha = 0.22
 
 
 func set_score(value: int) -> void:
