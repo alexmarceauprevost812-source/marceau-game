@@ -2,6 +2,7 @@ extends CharacterBody3D
 # Ennemi. Deux sortes :
 #   infecté (ranged = false) : marche vers sa cible et frappe au contact
 #   soldat (ranged = true)  : s'arrête à distance et tire quand il voit sa cible
+# Les deux camps ne sont pas alliés : ils se battent entre eux quand ils se croisent.
 
 signal died
 signal errand_done
@@ -16,6 +17,7 @@ const FEET := -0.9               # hauteur des pieds dans la capsule de collisio
 const HIT_DELAY := 0.42          # le coup du zombie porte à ce moment de son animation
 const SHOT_START := 0.45         # moment du premier tir dans « vise_et_tire »
 const SHOT_GAP := 0.25           # temps entre les trois tirs de la rafale
+const RIVAL_RANGE := 20.0        # distance à laquelle il remarque un ennemi de l'autre camp
 const CORPSE_TIME := 8.0         # le corps reste au sol, puis disparaît
 
 var ranged: bool = false
@@ -23,6 +25,9 @@ var health: int = 60
 var speed: float = 3.0
 var target: Node3D
 var fallback_target: Node3D   # cible de remplacement si la première disparaît
+var rival: Node3D             # ennemi de l'autre camp (zombie contre soldat), s'il est plus proche que la cible
+var look_in: float = randf() * 0.5
+var killed_by_rival: bool = false
 var attack_timer: float = 1.0
 var flash: float = 0.0
 var blind: bool = false         # vrai quand le bouclier du camp de survie cache le joueur
@@ -219,6 +224,32 @@ func _play(what: String, rate: float) -> void:
 		anim.play(what, 0.18)
 
 
+func _foe() -> Node3D:
+	# Contre qui il se bat en ce moment
+	if is_instance_valid(rival) and int(rival.get("health")) > 0:
+		return rival
+	return target if is_instance_valid(target) else null
+
+
+func _look_for_rival() -> void:
+	# Il s'en prend au plus proche : sa cible, ou un ennemi de l'autre camp
+	var limit := RIVAL_RANGE
+	if is_instance_valid(target):
+		limit = minf(limit, global_position.distance_to(target.global_position))
+	var best: Node3D = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var other := e as Node3D
+		if bool(other.get("ranged")) == ranged or int(other.get("health")) <= 0:
+			continue
+		var d := global_position.distance_to(other.global_position)
+		if other == rival:
+			d -= 3.0   # il ne change pas d'adversaire à tout bout de champ
+		if d < limit:
+			limit = d
+			best = other
+	rival = best
+
+
 func _sees(node: Node3D) -> bool:
 	var from := global_position + Vector3(0, 0.6, 0)
 	var query := PhysicsRayQueryParameters3D.create(from, node.global_position + Vector3(0, 0.3, 0))
@@ -251,6 +282,11 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target):
 		target = fallback_target
 
+	look_in -= delta
+	if look_in <= 0.0:
+		look_in = 0.5
+		_look_for_rival()
+
 	if on_errand:
 		# Le guetteur court vers l'alarme du village sans s'occuper du joueur
 		var to_alarm := errand - global_position
@@ -270,15 +306,16 @@ func _physics_process(delta: float) -> void:
 	if not ranged:
 		sway += delta * 5.0   # sert aux zigzags des infectés malins
 
-	if is_instance_valid(target):
-		var to := target.global_position - global_position
+	var foe := _foe()
+	if foe != null:
+		var to := foe.global_position - global_position
 		to.y = 0.0
 		var dist := to.length()
 		var dir := to / maxf(dist, 0.01)
 		rotation.y = atan2(-dir.x, -dir.z)
 		var in_position: bool = dist <= 1.6
 		if ranged:
-			in_position = dist <= 16.0 and _sees(target)
+			in_position = dist <= 16.0 and _sees(foe)
 			aiming = in_position
 		if in_position:
 			velocity.x = 0.0
@@ -368,7 +405,17 @@ func _steer(dir: Vector3, delta: float) -> Vector3:
 	return dir.rotated(Vector3.UP, detour_angle)
 
 
+func _hurt(foe: Node3D, amount: int) -> void:
+	if foe == rival:
+		foe.call("take_damage", amount * 2, Vector3.ZERO, true)   # entre eux, le combat va plus vite
+	else:
+		foe.call("take_damage", amount)
+
+
 func _attack() -> void:
+	var foe := _foe()
+	if foe == null:
+		return
 	if ranged:
 		attack_timer = 1.4 if smart < 3 else 1.0
 		# Une rafale de trois balles à l'écran, mais un seul coup compté
@@ -380,7 +427,7 @@ func _attack() -> void:
 		_shot_effect()
 		# Le soldat rate parfois
 		if randf() < 0.6 + smart * 0.07 + (0.1 if elite else 0.0):
-			target.call("take_damage", 12 if elite else 8)
+			_hurt(foe, 12 if elite else 8)
 	else:
 		# Le zombie lève le bras puis frappe : le coup porte un peu plus tard
 		attack_timer = 1.0
@@ -392,21 +439,23 @@ func _attack() -> void:
 
 func _land_hit() -> void:
 	# On peut éviter le coup en reculant pendant qu'il lève le bras
-	if blind or not is_instance_valid(target):
+	var foe := _foe()
+	if blind or foe == null:
 		return
-	var to := target.global_position - global_position
+	var to := foe.global_position - global_position
 	to.y = 0.0
 	if to.length() <= 2.1:
-		target.call("take_damage", 10)
+		_hurt(foe, 10)
 
 
 func _shot_effect() -> void:
 	# Flamme au bout du canon et trait de balle
-	if not is_instance_valid(target):
+	var foe := _foe()
+	if foe == null:
 		return
 	gun_flash.visible = true
 	get_tree().create_timer(0.05).timeout.connect(gun_flash.set_visible.bind(false))
-	_tracer(gun_flash.global_position, target.global_position + Vector3(randf_range(-0.2, 0.2), 0.3, 0))
+	_tracer(gun_flash.global_position, foe.global_position + Vector3(randf_range(-0.2, 0.2), 0.3, 0))
 
 
 func _leave_corpse() -> void:
@@ -441,7 +490,7 @@ func _tracer(from: Vector3, to: Vector3) -> void:
 	get_tree().create_timer(0.08).timeout.connect(mi.queue_free)
 
 
-func take_damage(amount: int, hit_pos: Vector3 = Vector3.ZERO) -> void:
+func take_damage(amount: int, hit_pos: Vector3 = Vector3.ZERO, from_rival: bool = false) -> void:
 	if health <= 0:
 		return
 	# Un tir dans la tête fait le double de dégâts
@@ -450,6 +499,7 @@ func take_damage(amount: int, hit_pos: Vector3 = Vector3.ZERO) -> void:
 	health -= amount
 	flash = 0.12
 	if health <= 0:
+		killed_by_rival = from_rival
 		_leave_corpse()
 		died.emit()
 		queue_free()

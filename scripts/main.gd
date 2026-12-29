@@ -85,6 +85,7 @@ var won: bool = false
 var ferraille: int = 0
 var village_state: Array[int] = []   # par village : 0 = ennemi, 1 = combat en cours, 2 = repris (base)
 var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 = jamais attaqué)
+var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
 var map_view: Control
@@ -730,7 +731,8 @@ func _make_enemy(pos: Vector3, is_soldier: bool, first_target: Node3D, is_elite:
 	e.position = pos
 	e.add_to_group("enemies")
 	add_child(e)
-	e.connect("died", _gain.bind("elite" if is_elite else ("soldat" if is_soldier else "infecte")))
+	# Toujours connecté en premier : les autres fonctions se servent de « by_player »
+	e.connect("died", _on_any_enemy_down.bind(e, "elite" if is_elite else ("soldat" if is_soldier else "infecte")))
 	if is_soldier:
 		e.connect("died", _on_soldier_down.bind(e, is_elite))
 	return e
@@ -801,6 +803,8 @@ func _on_enemy_died() -> void:
 
 
 func _add_score() -> void:
+	if not by_player:
+		return
 	score += 1
 	today_kills += 1
 	_add_xp(10)
@@ -863,6 +867,13 @@ func _on_camp_soldier_died(i: int) -> void:
 
 # ---------------------------------------------------------------- villages repris, bases et ferraille
 
+func _on_any_enemy_down(e: CharacterBody3D, kind: String) -> void:
+	# Zombies et soldats se battent entre eux : pas de récompense pour un ennemi tué par l'autre camp
+	by_player = not bool(e.get("killed_by_rival"))
+	if by_player:
+		_gain(kind)
+
+
 func _gain(what: String) -> void:
 	ferraille += int(GAIN[what])
 	_refresh_campaign()
@@ -914,13 +925,14 @@ func _check_villages(here: Vector3) -> void:
 
 
 func _activate_village(i: int) -> void:
-	# La garnison du village. Le jour 1, seulement quelques infectés ; ensuite des soldats aussi.
+	# La garnison du village. Le jour 1, quelques infectés ; ensuite des soldats.
+	# Pas de mélange : zombies et soldats se battraient entre eux.
 	village_state[i] = 1
 	if village_left[i] < 0:
-		village_left[i] = 4 if day == 1 else mini(5 + day, 12)
+		village_left[i] = 4 if day == 1 else mini(3 + day, 10)
 	var village: Dictionary = (world.get("VILLAGES") as Array)[i]
 	for k in range(village_left[i]):
-		var e := _make_enemy(_free_spot(village["center"], 12.0, 45.0), day >= 2 and k % 2 == 0, player)
+		var e := _make_enemy(_free_spot(village["center"], 12.0, 45.0), day >= 2, player)
 		e.set_meta("camp", -4)
 		e.set_meta("village", i)
 		e.connect("died", _on_garrison_died.bind(i))
@@ -1037,7 +1049,8 @@ func _on_runner_died(i: int) -> void:
 	if alarm_state[i] == 1:
 		alarm_state[i] = 3
 		hud.call("show_message", "Guetteur éliminé : l'alarme n'a pas sonné.")
-		_add_xp(40)
+		if by_player:
+			_add_xp(40)
 
 
 func _sound_alarm(i: int) -> void:
@@ -1082,7 +1095,8 @@ func _unload_truck(stop: Vector3) -> void:
 
 func _on_elite_died(e: CharacterBody3D) -> void:
 	_add_score()
-	_add_xp(20)
+	if by_player:
+		_add_xp(20)
 	elite_left -= 1
 	# Environ un sur deux laisse tomber une amélioration ; au moins une par vague
 	if rng.randf() < 0.5 or (elite_left <= 0 and not elite_dropped):
