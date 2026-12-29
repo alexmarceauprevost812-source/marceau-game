@@ -48,12 +48,7 @@ rng=np.random.default_rng(4); f=np.fft.fft2(rng.normal(size=(N,N))); ky,kx=np.me
 n1=np.real(np.fft.ifft2(f/k**1.7)); n1=(n1-n1.mean())/n1.std()
 f2=np.fft.fft2(rng.normal(size=(N,N))); n2=np.real(np.fft.ifft2(f2/k**1.7)); n2=(n2-n2.mean())/n2.std()
 v=np.dstack([200+18*n1-10*n2, 205+20*n1, 200+18*n1+14*n2]); cv2.imwrite(O+'variation.png',np.clip(v,120,255).astype(np.uint8)); M['variation']=float(v.mean()/255)
-# nuages seuls (noir = ciel) a ajouter par-dessus le ciel du jeu, qui garde son jour et sa nuit
-c=L('ciel_nuages').astype(np.float32)/255; hsv=cv2.cvtColor((c*255).astype(np.uint8),cv2.COLOR_BGR2HSV).astype(np.float32); m=np.clip((70-hsv[...,1])/45,0,1)*np.clip((hsv[...,2]-150)/60,0,1)
-m=cv2.GaussianBlur(m,(0,0),2); m[:120]*=np.linspace(0,1,120)[:,None]; w=64; e=np.linspace(0,1,w)[None,:]; m[:,:w]=m[:,:w]*e+m[:,-w:][:,::-1]*(1-e)*0+m[:,:w]*0; 
-l=m[:,:w].copy(); r=m[:,-w:].copy(); m[:,:w]=l*e; m[:,-w:]=r*e[:,::-1]
-m[600:]=0   # rien sous l'horizon
-cv2.imwrite(O+'nuages.png',(np.dstack([m*.80,m*.80,m*.82])*255).astype(np.uint8))
+# Les nuages ne sont plus faits ici : voir nuages.py (calculés, sans photo, sans raccord).
 import json; json.dump(M,open('moyennes.json','w'),indent=1); print(M)
 t=[cv2.imread(O+n+'.png') for n in ('herbe','terre','asphalte','roche','ecorce','aiguilles','beton','planches_peintes','bois_planches','bardeaux','tole','brique')]
 cv2.imwrite('planche.jpg',np.vstack([np.hstack([np.tile(x,(2,2,1))[::2,::2] for x in t[i:i+6]]) for i in (0,6)]))

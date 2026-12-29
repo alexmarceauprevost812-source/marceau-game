@@ -44,10 +44,14 @@ Decor.montagnes(world)      # après Decor.maquiller(world)
 - **C'est du décor.** Le terrain de jeu reste plat : hauteur 0 de x = -630 à 630 et de z = -1170 à 132, donc rien ne change pour les maisons, les routes, les ennemis ni les murs invisibles.
 - Du vrai relief là où on marche est un autre chantier (voir plus bas).
 
-### Correction du ciel
-- Un rond noir apparaissait dans le ciel au nord : c'est `moon_light`, éteinte le jour, que le ciel dessine comme un soleil noir. La brume le cachait avant. `maquiller()` règle maintenant toute lumière directionnelle éteinte en `SKY_MODE_LIGHT_ONLY`, et `nuit()` efface le rond du soleil quand il s'éteint.
-- On peut aussi passer la lune : `Decor.ciel(env, sky_mat, sun, moon_light)`, appelé à la fin de `_build_environment()`.
-- Reste une fine ligne verticale pâle dans le ciel, au raccord de l'image des nuages. À corriger de mon côté.
+### Ciel et nuages (mis à jour le 29 déc.)
+- `decor.gd` ici est maintenant **ta version de `mon-fps`**, mot pour mot : le test `m.has_meta("uni")` est gardé dans `maquiller()`, et la boucle qui réglait les lumières éteintes est enlevée (la lune est réglée dans `main.gd`). Rien à reprendre dans le script.
+- Pour garder un matériau en couleur unie : `materiau.set_meta("uni", true)` avant `maquiller()`.
+- **Seul fichier à reprendre : `assets_decor/nuages.png`** (même nom, même taille 2048 × 1024, il remplace l'ancien dans `assets/decor/`).
+- Ce que c'était : pas une ligne pâle mais une bande sombre au nord. L'ancienne image venait d'une photo, avec une brume grise que j'éteignais sur 64 colonnes à chaque bord pour la refermer. Ça laissait un trou noir entre deux zones de brume.
+- La nouvelle image est calculée (`nuages.py`) : des nuages sur un plafond plat vus en perspective, donc plus petits vers l'horizon, et l'image se referme toute seule. Plus de brume, plus de bord recollé. Environ 22 % du ciel couvert, et il y a maintenant des nuages dans toutes les directions, pas juste au nord.
+- Vérifié sur une copie de `mon-fps` (cdc6d0b) en rendu logiciel : vues nord, sud, est et zénith sans bande, `tests/smoke.gd` passe. Pas vu sur la RTX 5060.
+- Autre ciel : `python3 nuages.py sortie.png 7` (le dernier chiffre est la graine).
 
 ### Du relief dans le pays : ce que ça demanderait
 Alex y pense. Aujourd'hui tout est posé à y = 0. Pour des côtes et des vallons il faudrait : un terrain à hauteur variable avec sa collision, une fonction `hauteur(x, z)` appelée partout où on pose quelque chose (maisons, sapins, coffres, caisses, survivants, ennemis), des routes qui suivent la pente, et des zones gardées plates sous les villages. Faisable par étapes, en commençant par des vallons doux dans la forêt seulement.

@@ -66,17 +66,14 @@ static func habiller(m: StandardMaterial3D, sorte: String, echelle: float = 0.0)
 static func maquiller(world: Node3D) -> int:
 	# Regarde chaque matériau du monde (world.cache) et choisit sa texture d'après sa couleur et son usage
 	var cache: Dictionary = world.get("cache")
-	# Une lumière éteinte (la lune, le jour) ferait un rond noir dans le ciel maintenant que la brume ne le cache plus
-	if world.get_parent() != null:
-		for n in world.get_parent().get_children():
-			if n is DirectionalLight3D and (n as DirectionalLight3D).light_energy <= 0.001:
-				(n as DirectionalLight3D).sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	# (Claude Code) La lune éteinte est réglée une fois pour toutes dans main.gd : ici, on toucherait aussi
+	# le soleil quand une armurerie se construit la nuit, et son rond ne reviendrait plus.
 	var usage := {}   # matériau -> {grand, sol, toit}
 	_visiter(world, usage)
 	var faits := 0
 	for key in cache:
 		var m := cache[key] as StandardMaterial3D
-		if m == null or m.albedo_texture != null or m.emission_enabled or m.albedo_color.a < 0.99:
+		if m == null or m.has_meta("uni") or m.albedo_texture != null or m.emission_enabled or m.albedo_color.a < 0.99:
 			continue
 		var u: Dictionary = usage.get(m, {})
 		var sorte := _sorte(m, u)
