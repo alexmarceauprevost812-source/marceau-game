@@ -1,0 +1,186 @@
+extends RefCounted
+# Maquillage de la carte : pose des textures sur les couleurs unies du monde, sans rien déplacer.
+# Fait par Claude (chat) avec 3-2-1 Action. Textures dans res://assets/decor/.
+#
+# Branchement (3 lignes dans main.gd) :
+#   const Decor := preload("res://scripts/decor.gd")
+#   Decor.ciel(env, sky_mat, sun)        # à la fin de _build_environment()
+#   Decor.maquiller(world)               # juste après world.call("build")
+# Et dans le palier du ciel (là où sky_mat.sky_top_color change) :
+#   Decor.nuit(sky_mat, night)
+
+const DOSSIER := "res://assets/decor/"
+# Textures grises : la couleur choisie dans le jeu reste, la texture ajoute le grain. Valeur = clarté moyenne.
+const NEUTRES := {"asphalte": 0.82, "beton": 0.90, "planches_peintes": 0.85, "bois_planches": 0.81, "bardeaux": 0.80, "tole": 0.74}
+# Répétitions par mètre
+const ECHELLE := {"herbe": 0.3, "terre": 0.4, "asphalte": 0.35, "beton": 0.25, "planches_peintes": 0.4, "bois_planches": 0.5,
+	"bardeaux": 0.35, "tole": 0.4, "brique": 0.5, "ecorce": 0.8, "aiguilles": 0.45, "roche": 0.3}
+
+static var _textures: Dictionary = {}
+
+
+static func texture(nom: String) -> Texture2D:
+	# Charge une image du dossier et lui ajoute ses mipmaps (pas de scintillement au loin)
+	if _textures.has(nom):
+		return _textures[nom]
+	var source := load(DOSSIER + nom + ".png") as Texture2D
+	var out: Texture2D = source
+	if source != null:
+		var img := source.get_image()
+		if img != null:
+			if img.is_compressed():
+				img.decompress()
+			img.generate_mipmaps()
+			out = ImageTexture.create_from_image(img)
+	_textures[nom] = out
+	return out
+
+
+static func habiller(m: StandardMaterial3D, sorte: String, echelle: float = 0.0) -> void:
+	# Pose la texture « sorte » sur le matériau, répétée dans le monde (pas besoin d'UV)
+	var tex := texture(sorte)
+	if tex == null:
+		return
+	if NEUTRES.has(sorte):
+		var gain := 1.0 / pow(float(NEUTRES[sorte]), 2.2)
+		var lin := m.albedo_color.srgb_to_linear()
+		m.albedo_color = Color(minf(lin.r * gain, 1.5), minf(lin.g * gain, 1.5), minf(lin.b * gain, 1.5), m.albedo_color.a).linear_to_srgb()
+	else:
+		m.albedo_color = Color.WHITE
+	m.albedo_texture = tex
+	var relief := texture(sorte + "_n")
+	if relief != null:
+		m.normal_enabled = true
+		m.normal_texture = relief
+		m.normal_scale = 1.0
+	var s := echelle if echelle > 0.0 else float(ECHELLE.get(sorte, 0.4))
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0
+	m.uv1_scale = Vector3(s, s, s)
+
+
+static func maquiller(world: Node3D) -> int:
+	# Regarde chaque matériau du monde (world.cache) et choisit sa texture d'après sa couleur et son usage
+	var cache: Dictionary = world.get("cache")
+	var usage := {}   # matériau -> {grand, sol, toit}
+	_visiter(world, usage)
+	var faits := 0
+	for key in cache:
+		var m := cache[key] as StandardMaterial3D
+		if m == null or m.albedo_texture != null or m.emission_enabled or m.albedo_color.a < 0.99:
+			continue
+		var u: Dictionary = usage.get(m, {})
+		var sorte := _sorte(m, u)
+		if sorte == "":
+			continue
+		var echelle := 0.0
+		if sorte == "aiguilles" and float(u.get("grand", 0.0)) > 60.0:
+			echelle = 0.03   # les montagnes au loin
+		habiller(m, sorte, echelle)
+		if sorte == "herbe":
+			_varier(m)
+		faits += 1
+	return faits
+
+
+static func ciel(env: Environment, sky_mat: ProceduralSkyMaterial, sun: DirectionalLight3D = null) -> void:
+	# Nuages par-dessus le ciel du jeu, brume plus légère, couleurs plus franches
+	var nuages := texture("nuages")
+	if nuages != null:
+		sky_mat.sky_cover = nuages
+		sky_mat.sky_cover_modulate = Color(0.55, 0.55, 0.55)
+	sky_mat.ground_bottom_color = Color(0.5, 0.56, 0.6)   # sous l'horizon, vu de haut
+	env.fog_density = 0.0013
+	env.fog_aerial_perspective = 0.5
+	env.fog_sky_affect = 0.25
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.12
+	if sun != null:
+		sun.light_color = Color(1.0, 0.95, 0.86)
+		sun.shadow_blur = 1.5
+
+
+static func nuit(sky_mat: ProceduralSkyMaterial, night: float) -> void:
+	# À appeler quand la nuit avance (0 = jour, 1 = nuit) : les nuages rosissent puis s'éteignent
+	var dusk := sin(night * PI)
+	sky_mat.ground_bottom_color = Color(0.5, 0.56, 0.6).lerp(Color(0.03, 0.04, 0.07), night)
+	sky_mat.sky_cover_modulate = Color(0.55, 0.55, 0.55).lerp(Color(0.6, 0.33, 0.24), dusk * 0.7).lerp(Color(0.04, 0.05, 0.09), night * night)
+
+
+# ---------------------------------------------------------------- en dedans
+
+static func _visiter(n: Node, usage: Dictionary) -> void:
+	var mesh: Mesh = null
+	if n is MeshInstance3D:
+		mesh = (n as MeshInstance3D).mesh
+	elif n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null:
+		mesh = (n as MultiMeshInstance3D).multimesh.mesh
+	if mesh != null and mesh.get_surface_count() > 0:
+		var m := mesh.surface_get_material(0)
+		if m != null:
+			var u: Dictionary = usage.get(m, {"grand": 0.0, "sol": false, "toit": false})
+			var size := mesh.get_aabb().size * (n as Node3D).scale.abs()
+			u["grand"] = maxf(float(u["grand"]), maxf(size.x, maxf(size.y, size.z)))
+			if mesh is BoxMesh and size.y <= 0.07 and maxf(size.x, size.z) > 1.0:
+				u["sol"] = true
+			if mesh is PrismMesh:
+				u["toit"] = true
+			usage[m] = u
+	for c in n.get_children():
+		_visiter(c, usage)
+
+
+static func _proche(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) < 0.03
+
+
+static func _sorte(m: StandardMaterial3D, u: Dictionary) -> String:
+	var c := m.albedo_color
+	# Couleurs connues du monde
+	if _proche(c, Color(0.2, 0.3, 0.14)):
+		return "herbe"
+	if _proche(c, Color(0.08, 0.2, 0.1)) or _proche(c, Color(0.12, 0.2, 0.16)):
+		return "aiguilles"
+	if _proche(c, Color(0.25, 0.17, 0.1)):
+		return "ecorce"
+	if _proche(c, Color(0.5, 0.24, 0.18)) or _proche(c, Color(0.4, 0.2, 0.16)):
+		return "brique"
+	if u.is_empty() or float(u["grand"]) < 1.5:
+		return ""   # petits objets : on garde la couleur unie
+	if bool(u["toit"]):
+		return "tole" if m.metallic >= 0.3 else ""
+	if m.metallic > 0.55 or m.roughness < 0.45:
+		return ""   # métal poli, vitre, eau
+	var brun := c.h > 0.045 and c.h < 0.14 and c.s > 0.25
+	if bool(u["sol"]):
+		if brun:
+			return "terre"
+		if c.s < 0.18:
+			return "asphalte" if c.v < 0.4 else "beton"
+		return ""
+	if brun:
+		if m.roughness >= 0.99 and c.v < 0.5:
+			return "terre"
+		return "bois_planches" if c.h < 0.105 else ""
+	if c.s < 0.18:
+		if c.v < 0.28:
+			return "asphalte"
+		return "beton" if c.v < 0.7 else "planches_peintes"
+	return "planches_peintes" if m.roughness >= 0.7 and c.v > 0.3 else ""
+
+
+static func _varier(m: StandardMaterial3D) -> void:
+	# Grandes taches claires et foncées sur le gazon, pour qu'on ne voie pas le motif se répéter
+	var v := texture("variation")
+	if v == null:
+		return
+	m.detail_enabled = true
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	m.detail_albedo = v
+	m.uv2_triplanar = true
+	m.uv2_world_triplanar = true
+	m.uv2_scale = Vector3(0.011, 0.011, 0.011)
+	m.albedo_color = Color(1.22, 1.22, 1.22)

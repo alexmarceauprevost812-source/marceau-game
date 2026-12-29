@@ -11,6 +11,7 @@ Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du cod
 | `armes/`, `mains/`, `magie/`, `decors/`, `personnages/` | Images et vidéos de référence |
 | `personnages_3d/` | Zombie et soldat en `.glb` avec squelette et animations. **Lire `personnages_3d/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `objets_3d/` | Coffre et caisses qui s'ouvrent. **Lire `objets_3d/LISEZ_MOI_CLAUDE_CODE.md`** |
+| `decor_carte/` | Maquillage de la carte : textures et `decor.gd`. **Lire `decor_carte/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `voix/` | Cris de guerre |
 | `videos/` | Aperçus des animations |
 | `outils_blender/` | Scripts qui ont fabriqué les modèles |
