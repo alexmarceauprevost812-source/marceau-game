@@ -39,7 +39,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - **Caisses** : ravitaillement (blanche à croix rouge : santé, énergie, magie au plein) et munitions (verte à bande jaune : remplit tous les chargeurs). Dans chaque village, à chaque chalet, dans chaque camp ennemi et le long des routes. Chaque caisse sert une fois ; elle reste fermée si on n'en a pas besoin.
 - **Ennemis malins** (`scripts/enemy.gd`) : tous contournent maisons, murs et arbres. Leur intelligence monte avec les jours (jours 1-2 : 0 ; 3-4 : ils encerclent, les soldats bougent en tirant ; 5-6 : zigzags, les soldats gardent leurs distances ; 7 et plus : tirent plus vite et plus juste). Dans un village il y a plus d'ennemis (2 + numéro du jour en plus).
 - **Alarme des villages** : chaque village a un poste d'alarme avec téléphone d'urgence. Dès le jour 2, quand le joueur entre dans un village, un soldat « guetteur » court vers l'alarme. Éliminé à temps : pas d'alarme ce jour-là. Sinon l'alarme sonne et un camion amène des soldats d'élite (bandes dorées, sac radio ; plus solides, tirent mieux). Une fois par village et par jour.
-- **Améliorations d'élite** (les meilleures, laissées par les soldats d'élite, gérées dans `main.gd`) : canon lourd (+30 % dégâts), détente rapide (tire 20 % plus vite), lunette de précision, crosse renforcée (moitié moins de recul). Une de chaque sorte par arme, gardées dans la sauvegarde. Elles n'ont pas encore de modèle 3D sur l'arme (à faire par l'autre Claude dans `player.gd`).
+- **Améliorations d'élite** (les meilleures, laissées par les soldats d'élite, gérées dans `main.gd`) : canon lourd (+30 % dégâts), détente rapide (tire 20 % plus vite), lunette de précision, crosse renforcée (moitié moins de recul). Une de chaque sorte par arme, gardées dans la sauvegarde. Leurs modèles 3D se montent sur la mitraillette (`attach_elite`).
 - **Reprise d'une sauvegarde** : on se réveille là où on a monté le camp de survie, arme en main (la sirène et la tente ne servent qu'aux nouvelles parties).
 - **Apparence des ennemis** : infectés avec lunettes et circuits VERT LIME ; soldats hostiles en armure noire avec visière et circuits ROUGES.
 - **Images de référence** (faites par l'autre Claude avec 3-2-1 Action, à lire seulement, ne pas modifier) : `C:\Users\Alexm\Videos\3-2-1-action\references` (armes, mains, magie, decors, personnages).
@@ -57,6 +57,10 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - Accessoires (`accessoires_armes.glb`) posés sur `attache_viseur`, `attache_poignee`, `attache_silencieux`. Pièces d'élite (`ameliorations_elite.glb`) : voir `attach_elite` dans `player.gd`.
 - Les trois autres armes du jeu sont encore construites par code. Pas encore branchés : mitraillette bois, pliante 1940, perforée 1950, `mains_magie_fps.glb`, camouflages `camo_*.png`.
 - `tests/arme3d.gd` enregistre des images de l'arme 3D ; `tests/inspecte.gd` affiche les noeuds et animations d'un .glb.
+
+- **Ennemis** (`assets/personnages/`, guide : `references/personnages_3d/LISEZ_MOI_CLAUDE_CODE.md`) : `zombie_lunettes_vertes.glb` et `soldat_lunettes_rouges.glb`, branchés dans `scripts/enemy.gd`. Ils regardent vers +Z (tournés de 180°). `_process` choisit l'animation d'après la vitesse. Le coup du zombie porte à 0,42 s : on peut l'éviter en reculant. Le soldat tient la perforée 1950 (os `arme`) ; en visant, son corps se met de profil (`AIM_TURN`) et `scripts/visee_modifier.gd` garde sa tête vers la cible. `marche_vise` est fabriquée par code (jambes de `marche`, haut de `vise`). Le corps reste 8 s au sol.
+- Les armes sans `_fps` commencent démontées (début de `assemblage`) : prendre la fin de cette animation.
+- `tests/perso.gd` : images de chaque pose. `tests/combat.gd` : vrai combat et fluidité avec 24 ennemis (à lancer seul pour mesurer la fluidité).
 
 ## Établi, pièces à niveaux et chargeurs
 
@@ -78,7 +82,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - `scripts/player.gd` : déplacement, caméra, armes (recul, dispersion, douilles, rechargement), sort de boule de feu avec les mains, peintures, vie et mana.
 - `scripts/weapon_models.gd` : modèles 3D détaillés des armes, pièce par pièce, à l'échelle réelle.
 - `scripts/sfx.gd` : sons fabriqués par calcul (tirs, culasse, chargeur).
-- `scripts/enemy.gd` : ennemis, soit robot (frappe au contact), soit soldat (tire de loin).
+- `scripts/enemy.gd` : ennemis, soit infecté (frappe au contact), soit soldat (tire de loin).
 - `scripts/ally.gd` : allié en danger ; on gagne sa confiance en détruisant ses attaquants, puis on l'engage (touche E) et il combat avec le joueur.
 - `scripts/fireball.gd` : sort boule de feu.
 - `scripts/hud.gd` : viseur, vie, mana, munitions, score.
