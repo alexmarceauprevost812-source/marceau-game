@@ -4,8 +4,8 @@ Alex : « pour les villageois, même style de personnage que le héros, mais ave
 
 | Fichier | Qui | Taille |
 |---|---|---|
-| `villageois.glb` | un homme dans la cinquantaine : chemise à carreaux rouge et noire, bretelles, pantalon de toile, bottes de caoutchouc | 1,80 m, 1,3 Mo |
-| `villageoise.glb` | une femme : chandail de laine jaune, tablier vert, bottes de cuir, un outil à la hanche | 1,68 m, 1,3 Mo |
+| `villageois.glb` | un homme dans la cinquantaine : chemise à carreaux rouge et noire, bretelles, pantalon de toile, bottes de caoutchouc | 1,80 m, 1,1 Mo |
+| `villageoise.glb` | une femme : chandail de laine jaune, tablier vert, bottes de cuir, un outil à la hanche | 1,68 m, 1,2 Mo |
 
 - Ils regardent vers **+z**. Animations sur place.
 - Même squelette que le héros, avec deux os pour accrocher des objets : **`arme`** (main droite, pour le marteau de `travail_bois_mine/outils_travail.glb`) et **`epaule_droite`** (sur l'épaule, pointe vers l'arrière, pour porter un billot).
