@@ -135,6 +135,26 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Des **pigeons** : des villageois qui s'engagent à faire le guet. Le pigeon vient nous porter un message, par exemple « dans une journée, des soldats vont peut-être passer au village ».
 - Le village tombe alors en **alerte** : on attend les soldats et on les élimine avant qu'ils appellent du renfort.
 
+### Le village se défend tout seul
+- Si on n'est pas là quand l'ennemi arrive, mais que le village a ses soldats et ses défenses de bâties, il se défend tout seul, sans qu'on le sache sur le coup.
+- C'est là que tout ce qu'on a bâti, parti d'un 2x4 et d'une grosse roche, prend son rôle au sérieux.
+- Le soir, en sécurité au camp, le **journal** raconte ce qui s'est passé : l'attaque, comment le village a tenu, ce qui a été perdu.
+- Le pigeon a deux côtés : des fois il a raison, des fois il se trompe.
+
+### La soirée, dans l'ordre
+1. Le journal : le rapport de la journée, attaques des villages comprises.
+2. L'armurerie : on modifie nos armes.
+3. La carte du jeu.
+
+### La carte : voir le pays se développer, et planifier
+- La carte montre en temps réel les zones qu'on a gagnées et celles qui restent à découvrir.
+- On peut zoomer et **faire un plan** dessus : choisir où bâtir une ferme, où mettre les champs clôturés, par exemple là où on a bûché.
+
+### Très important pour Alex : les deux façons d'abattre
+- **À 6 pouces de terre.** Il reste un tronc au ras du sol (Alex dit « un tronc », pour tronc d'arbre).
+- **À 4 pieds de terre.** Le bout qui reste debout devient un futur piquet de clôture. Environ 4 pieds, c'est la hauteur des piquets de champ en campagne par chez lui.
+- Pourquoi : au lieu de fabriquer des piquets et de les planter, ils sont déjà là où on a bûché. Ça sauve du temps pour tout bâtir.
+
 ## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
 - le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;
 - la hache, la pioche, la canne de peinture ;
