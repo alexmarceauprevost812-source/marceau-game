@@ -168,6 +168,11 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - **Livré** : les voix des villageois pour ce menu (merci, puis une phrase par tâche), `references/voix/villageois/`.
 - **Tout se décide à la fin de la journée, dans le rapport du soir** (Alex, 29 déc.) : c'est dans le journal, au camp, qu'on revoit qui fait quoi, qu'on change la tâche d'un villageois et qu'on règle combien de monde va sur chaque tâche. Pendant la journée, on donne seulement la première tâche avec E et la souris.
 
+### Touches pour bouger le bonhomme
+Demande d'Alex (29 déc.) : **W** avancer, **S** reculer, **A** aller à gauche, **D** aller à droite, **Caps Lock** (Verr. Maj) pour courir.
+- Dans le jeu (branche `mon-fps`, `scripts/main.gd`), W, S, A, D sont déjà branchés comme ça.
+- La course est aujourd'hui sur **Maj** (`_key("sprint", KEY_SHIFT)`) : c'est la seule touche à changer pour Caps Lock.
+
 ### Sauvegarder la partie
 - Alex veut pouvoir sauvegarder sa partie. Aujourd'hui le jeu sauvegarde tout seul à la fin de chaque journée (après le journal, puis après l'atelier) : si on quitte en plein jour, la journée est perdue.
 - À faire par Claude Code : une sauvegarde quand on veut (menu ou touche), et qui reprend là où on était.
