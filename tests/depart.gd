@@ -20,11 +20,25 @@ func _initialize() -> void:
 	root.set_meta("test_mode", true)
 	root.set_disable_input(true)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://sauvegarde_test.json"))
+	root.set_meta("show_story", true)
 	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	for i in range(30):
 		await physics_frame
 	player = main.get("player")
+	# L'histoire de la bombe, avant le réveil
+	var story: Control = null
+	for c in (main.get("hud") as Node).get_children():
+		if c.has_method("skip"):
+			story = c
+	_check("nouvelle partie : l'histoire commence, le joueur attend", story != null and bool(player.get("frozen")))
+	for at in [4.0, 9.8, 12.5, 15.5, 21.5, 26.0, 33.5]:
+		story.set("time", at)
+		await _shot("histoire_%d" % int(at))
+	story.set("time", 35.95)
+	for i in range(100):
+		await physics_frame
+	_check("histoire finie : on se réveille, la sirène sonne", not is_instance_valid(story) and not bool(player.get("frozen")) and (main.get("siren") as AudioStreamPlayer).playing)
 	await _shot("reveil")
 	var gun: Vector3 = (main.get("pickups") as Array)[0]["pos"]
 	_check("l'arme est trop loin pour la prendre depuis la tente", player.global_position.distance_to(gun) > 5.0)

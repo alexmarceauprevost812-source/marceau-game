@@ -11,6 +11,7 @@ const EnemyScript := preload("res://scripts/enemy.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WeaponModels := preload("res://scripts/weapon_models.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const HistoireScript := preload("res://scripts/histoire.gd")
 const BlindeScript := preload("res://scripts/blinde.gd")
 const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
@@ -194,7 +195,7 @@ func _ready() -> void:
 	soir.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
-		hud.call("show_message", "La sirène hurle... Sors de la tente et prends l'arme dans la cage.")
+		_tell_story()
 	else:
 		# Partie reprise : on se réveille là où on a monté le camp de survie, arme en main
 		var at: Array = loaded.get("pos", [])
@@ -202,6 +203,28 @@ func _ready() -> void:
 			player.position = Vector3(float(at[0]), float(at[1]) + 0.3, float(at[2]))
 		resume_grace = 12.0
 		_resume.call_deferred()
+
+
+func _tell_story() -> void:
+	# Nouvelle partie : l'histoire de la bombe d'abord (une seule fois, pas après chaque mort)
+	var top := get_tree().root
+	if top.has_meta("story_seen") or (evening_auto and not top.has_meta("show_story")):
+		_wake_up()
+		return
+	top.set_meta("story_seen", true)
+	siren.stop()
+	player.set("frozen", true)
+	var story: Control = HistoireScript.new()
+	hud.add_child(story)
+	story.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	story.connect("finished", func() -> void:
+		player.set("frozen", false)
+		_sound_siren()
+		_wake_up())
+
+
+func _wake_up() -> void:
+	hud.call("show_message", "La sirène hurle... Sors de la tente et prends l'arme dans la cage.")
 
 
 # ---------------------------------------------------------------- touches
@@ -667,6 +690,7 @@ func _physics_process(delta: float) -> void:
 	if resume_grace > 0.0 and Input.is_action_just_pressed("new_game"):
 		# Efface la sauvegarde et recommence au jour 1
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+		get_tree().root.remove_meta("story_seen")
 		get_tree().reload_current_scene()
 		return
 	if magasin.visible or in_bed or resting:
