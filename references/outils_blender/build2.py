@@ -114,7 +114,7 @@ def emis(name,col,st):
     m=bpy.data.materials.new(name); m.use_nodes=True; p=m.node_tree.nodes['Principled BSDF']
     p.inputs['Base Color'].default_value=(*col,1); p.inputs['Emission Color'].default_value=(*col,1); p.inputs['Emission Strength'].default_value=st; return m
 def setm(o,m): o.data.materials.clear(); o.data.materials.append(m); return o
-CUL=.080; RECH='chargeur'; RACK=True; DOUILLE=True
+CUL=.080; RECH='chargeur'; RACK=True; DOUILLE=True; R_DO=.0044; L_DO=.0085
 exec(open(f'/home/claude/arme/armes_{VAR}.py').read())
 for o in PT.values():
     o.data.shade_smooth(); o.data.set_sharp_from_angle(angle=math.radians(38))
@@ -169,7 +169,7 @@ for i in range(8):
     v=[bm.verts.new(c) for c in (Vector((0,-.004,0)),d*l*.4+n+Vector((0,.012,0)),d*l+Vector((0,.022,0)),d*l*.4-n+Vector((0,.012,0)))]; bm.faces.new(v)
 bmesh.ops.create_cone(bm,segments=12,radius1=.011,radius2=.001,depth=.085,cap_ends=True,matrix=Matrix.Translation((0,.042,0))@Matrix.Rotation(-math.pi/2,4,'X'))
 me=bpy.data.meshes.new('flash_tir'); bm.to_mesh(me); FL=setm(obj('flash_tir',me),emis('flash',(1,.55,.15),14)); FL.data.materials[0].use_backface_culling=False
-DO=cyl('douille',.0044,-.0085,.0085,seg=16); setm(DO,F); DO.data.uv_layers.new(name='UVMap')
+DO=cyl('douille',R_DO,-L_DO,L_DO,seg=16); setm(DO,F); DO.data.uv_layers.new(name='UVMap')
 bu=[l.uv.copy() for l in PT['balle'].data.uv_layers[0].data][:1][0]
 for l in DO.data.uv_layers[0].data: l.uv=bu
 DO.data.shade_smooth(); DO.data.set_sharp_from_angle(angle=.7)
@@ -238,17 +238,20 @@ key('culasse',END); key('culasse',END+5,(0,-CUL,0)); key('culasse',END+8); LEN_A
 for n in ('root',): key(n,0); key(n,END+8); key(n,END+10,(0,.004,0)); key(n,LEN_A)
 hide(LEN_A); push('assemblage')
 # tir : 1 coup, bouclable en automatique (~0,17 s)
-key('root',0,rot=(0,0,0)); key('root',1,(0,-.010,.0015),rot=(1.3,0,0)); key('root',4,rot=(0,0,0))
-key('culasse',0); key('culasse',2,(0,-CUL,0)); key('culasse',4)
-key('ressort',0,sc=1); 
-for fr,s in ((0,1),(2,.25),(4,1)):
-    PT['ressort'].scale=(1,s,1); PT['ressort'].keyframe_insert('scale',frame=fr)
-key('detente',0,rot=(-14,0,0)); key('detente',4,rot=(-14,0,0))
-key('flash_tir',0,sc=1,rot=(0,0,0)); key('flash_tir',1,sc=.6,rot=(0,25,0)); key('flash_tir',2,sc=H,rot=(0,25,0)); key('flash_tir',4,sc=H,rot=(0,0,0))
-if DOUILLE:
-    key('douille',0,sc=H,rot=(0,0,0)); key('douille',1,(.01,0,0),sc=1,rot=(0,0,20)); key('douille',3,(.13,-.03,.05),sc=1,rot=(80,0,200)); key('douille',4,(.17,-.05,.04),sc=H,rot=(120,0,280))
+if 'anim_tir' in globals():
+    anim_tir()
 else:
-    key('douille',0,sc=H); key('douille',4,sc=H); key('chargeur',0,rot=(0,0,0)); key('chargeur',4,rot=(0,60,0))
+    key('root',0,rot=(0,0,0)); key('root',1,(0,-.010,.0015),rot=(1.3,0,0)); key('root',4,rot=(0,0,0))
+    key('culasse',0); key('culasse',2,(0,-CUL,0)); key('culasse',4)
+    key('ressort',0,sc=1); 
+    for fr,s in ((0,1),(2,.25),(4,1)):
+        PT['ressort'].scale=(1,s,1); PT['ressort'].keyframe_insert('scale',frame=fr)
+    key('detente',0,rot=(-14,0,0)); key('detente',4,rot=(-14,0,0))
+    key('flash_tir',0,sc=1,rot=(0,0,0)); key('flash_tir',1,sc=.6,rot=(0,25,0)); key('flash_tir',2,sc=H,rot=(0,25,0)); key('flash_tir',4,sc=H,rot=(0,0,0))
+    if DOUILLE:
+        key('douille',0,sc=H,rot=(0,0,0)); key('douille',1,(.01,0,0),sc=1,rot=(0,0,20)); key('douille',3,(.13,-.03,.05),sc=1,rot=(80,0,200)); key('douille',4,(.17,-.05,.04),sc=H,rot=(120,0,280))
+    else:
+        key('douille',0,sc=H); key('douille',4,sc=H); key('chargeur',0,rot=(0,0,0)); key('chargeur',4,rot=(0,60,0))
 push('tir',linear=('culasse','ressort','douille'))
 # recharges : chargeur vide -> poche, chargeur plein, arme vers le ciel, culasse claquee a droite
 MR=Vector(P_MR); QM=eval(S_QM); DM=Vector(D_MAG)      # prise de la main sur le chargeur
@@ -276,7 +279,11 @@ def recharge(nom,combat):
     for f,q in ((0,1),(76+X,1),(81+X,.25),(82+X,.25),(84+X,1),(L,1)):
         PT['ressort'].scale=(1,q,1); PT['ressort'].keyframe_insert('scale',frame=f)
     hide(L); push(nom)
-recharge('recharge_speciale',False); recharge('recharge_combat',True)
+if 'anim_recharge' in globals():
+    anim_recharge('recharge_speciale',False); anim_recharge('recharge_combat',True)
+else:
+    recharge('recharge_speciale',False); recharge('recharge_combat',True)
+if 'anim_extra' in globals(): anim_extra()
 reset(); FL.scale=DO.scale=(H,)*3
 S['len']=[LEN_A,4,100,130]
 tri=0

@@ -24,9 +24,19 @@ def push(n):
 for A in (G,D):
     for f in (0,4): put(A,f,'p')
 push('tir')
+FIXE=len(sys.argv)>3 and sys.argv[3]=='droite_fixe'
+AUTRES={}
+for o in O:
+    if o.animation_data:
+        for t in o.animation_data.nla_tracks:
+            if t.name not in ('tir','assemblage','recharge_speciale','recharge_combat'): AUTRES[t.name]=max(AUTRES.get(t.name,0),int(t.strips[0].frame_end))
+for n,fin in AUTRES.items():      # animations en plus (pompe, cartouche...) : les mains gardent leur prise
+    for f in (0,fin): put(G,f,'f' if ('cartouche' in n or 'debut' in n) else 'p'); put(D,f,'p')
+    if 'fin' in n: put(G,0,'f')
+    push(n)
 for n,X in (('recharge_speciale',0),('recharge_combat',30)):
     for f,m in ((0,'p'),(3,'p'),(8,'o'),(12,'o'),(14,'f'),(55,'f'),(58,'o'),(64,'o'),(68,'p'),(100+X,'p')): put(G,f,m)
-    for f,m in ((0,'p'),(66+X,'p'),(70+X,'o'),(74+X,'o'),(76+X,'f'),(81+X,'f'),(83+X,'o'),(89+X,'o'),(93+X,'p'),(100+X,'p')): put(D,f,m)
+    for f,m in (((0,'p'),(100+X,'p')) if FIXE else ((0,'p'),(66+X,'p'),(70+X,'o'),(74+X,'o'),(76+X,'f'),(81+X,'f'),(83+X,'o'),(89+X,'o'),(93+X,'p'),(100+X,'p'))): put(D,f,m)
     push(n)
 put(G,0,'p'); put(D,0,'p')
 for A in (G,D): A.animation_data.action=None

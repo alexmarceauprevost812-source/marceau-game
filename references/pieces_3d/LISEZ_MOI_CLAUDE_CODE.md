@@ -37,6 +37,8 @@ Aucun fichier du jeu n'a été modifié, aucun commit. Tous les .glb ont été i
 | mitraillette perforée 1950 | courbe, sur le côté gauche | sous le manchon perforé |
 | pistolet 9 mm 2027 (`arme_2027_pistolet_9mm`) | dans la poignée | sous la poignée, en soutien |
 | revolver 1960 (`arme_1960_revolver`) | barillet de 6 coups | sous la poignée, en soutien |
+| fusil à pompe 1970 (`arme_1970_fusil_pompe`) | tube sous le canon, cartouches une par une | sur la pompe |
+| fusil de précision 2027 (`arme_2027_fusil_precision`) | chargeur vers le bas | sous le garde-main |
 
 Les trois ont les mêmes noeuds : `attache_silencieux`, `attache_viseur`, `attache_poignee`, `main_gauche`, `main_droite`, `detente`, `crosse`, `chargeur`, `culasse`, `flash_tir`, `douille`.
 
@@ -46,6 +48,27 @@ Les trois ont les mêmes noeuds : `attache_silencieux`, `attache_viseur`, `attac
 - **Pistolet :** le noeud `culasse` est la glissière. À la recharge elle reste ouverte puis claque en avant. Pas de noeud `crosse`.
 - **Revolver :** le noeud `chargeur` est le barillet (il sort sur le côté à la recharge, il tourne à chaque tir) et `culasse` est le chien. Pas de douille éjectée. 6 coups, pas de chargeur court ni de tambour.
 - Matériaux : `pistolet_9mm_2027`, `revolver_1960`. Camouflages : `camo_<couleur>_pistolet.png`, `camo_<couleur>_revolver.png`.
+
+### Armes longues : ce qui change
+- **Position à l'écran :** ces deux armes sont longues. Dans mes aperçus, l'origine de l'arme est à environ (0.105, -0.150, -0.115) de la caméra (repère Godot), pour que la crosse passe derrière la caméra. À ajuster.
+- La main gauche tient l'avant de l'arme : son bras passe près de la caméra et paraît gros. `bras_modifier.gd` devra l'amincir comme pour la mitraillette, surtout pendant les recharges.
+
+**Fusil à pompe** (matériau `fusil_pompe_1970`)
+- `tir` dure 0,67 s et contient déjà le coup de pompe et la cartouche vide éjectée : pas de tir plus rapide que ça. Un coup par clic.
+- Noeud `pompe` (glisse vers l'arrière, la main gauche le suit). `culasse` s'ouvre avec la pompe.
+- Noeud `chargeur` = la cartouche qu'on insère (avec `balle`, son culot). Pas de chargeur court ni de tambour.
+- Recharge cartouche par cartouche, comme dans les vrais jeux : `recharge_debut` (0,33 s), puis `recharge_cartouche` (0,71 s) autant de fois qu'il manque de cartouches, puis `recharge_fin` (0,92 s, avec le coup de pompe). On peut couper après une cartouche pour tirer.
+- `recharge_speciale` et `recharge_combat` existent aussi (3 cartouches d'un coup, arme vers le ciel, coup de pompe), pour garder le même code que les autres armes.
+- `pompe` (0,38 s) : le coup de pompe seul.
+- Peinture en plus : `camo_or_grave_pompe.png` (or gravé sur le métal, le bois reste en bois).
+
+**Fusil de précision** (matériau `fusil_precision_2027`)
+- Culasse à traction droite : `tir` dure 1,17 s (le coup part, la main droite tire la culasse et la repousse, la douille sort vers 0,6 s). Un coup par clic.
+- Noeuds en plus : `lunette`, `bipied` (replié), `garde_main`. Pour poser un autre viseur sur `attache_viseur`, cacher `lunette`.
+- Idée pour la visée (clic droit) : cacher l'arme et afficher un réticule plein écran avec un champ de vision réduit. Rien n'est fourni pour ça encore.
+
+### Correction
+- Pistolet et revolver (`_fps.glb`) : la main droite ne s'ouvre plus pendant la recharge. Fichiers remplacés.
 
 ## Améliorations d'élite
 | Pièce | Où la mettre | À cacher |
