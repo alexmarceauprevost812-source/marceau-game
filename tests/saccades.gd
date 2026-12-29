@@ -66,6 +66,12 @@ func _initialize() -> void:
 	for i in range(4):
 		main.call("_spawn_enemy")
 		await _run_for(0.6, "ennemi apparaît")
+	main.call("_check_alarms", Vector3(0, 1, -60))
+	for i in range((main.get("alarm_state") as Array).size()):
+		if (main.get("alarm_state") as Array)[i] == 1:
+			main.call("_sound_alarm", i)
+			print("alarme déclenchée")
+	await _run_for(8.0, "alarme et blindé")
 	await _run_for(12.0, "forêt", Vector3(9, 0, -16))
 	print("TOTAL %d saccades sur %d images, pire %d ms" % [slow.size(), frames, int(slow.max()) if not slow.is_empty() else 0])
 	print("SACCADES TERMINE")

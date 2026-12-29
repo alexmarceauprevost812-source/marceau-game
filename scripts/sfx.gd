@@ -3,6 +3,17 @@ extends RefCounted
 
 const RATE := 22050
 
+# Une sirène demande 0,1 s de calcul : chaque son long est donc fabriqué une seule fois,
+# au chargement (prepare), puis réutilisé.
+static var made: Dictionary = {}
+
+
+static func prepare() -> void:
+	siren(9.0, 4.0)            # matin
+	siren(1.5, 5.0)            # alarme d'un village
+	gunshot(0.35, 60.0, 0.5)   # tourelle du blindé
+	gunshot(1.6, 34.0, 0.25)   # explosion du blindé
+
 
 static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var data := PackedByteArray()
@@ -18,6 +29,13 @@ static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 
 
 static func gunshot(duration: float, thump_hz: float, brightness: float) -> AudioStreamWAV:
+	var key := "tir %s %s %s" % [duration, thump_hz, brightness]
+	if not made.has(key):
+		made[key] = _make_gunshot(duration, thump_hz, brightness)
+	return made[key]
+
+
+static func _make_gunshot(duration: float, thump_hz: float, brightness: float) -> AudioStreamWAV:
 	# Coup de feu : un claquement de bruit très court, une queue qui s'éteint, un coup sourd grave
 	var n := int(duration * RATE)
 	var s := PackedFloat32Array()
@@ -70,6 +88,13 @@ static func click(duration: float, hz: float) -> AudioStreamWAV:
 
 
 static func siren(rise: float, hold: float) -> AudioStreamWAV:
+	var key := "sirene %s %s" % [rise, hold]
+	if not made.has(key):
+		made[key] = _make_siren(rise, hold)
+	return made[key]
+
+
+static func _make_siren(rise: float, hold: float) -> AudioStreamWAV:
 	# Sirène d'alerte : la note monte lentement et devient de plus en plus forte,
 	# puis elle reste en haut en ondulant (cette partie tourne en boucle).
 	var n := int((rise + hold) * RATE)

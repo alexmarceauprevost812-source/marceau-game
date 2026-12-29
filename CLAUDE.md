@@ -102,7 +102,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 
 - `scripts/bras_modifier.gd` : bras gauche en vue du joueur (manche amincie, coude accroché sous l'écran ; la main suit les animations). Hors recharge, la main gauche tient le chargeur (décidé par Alex) et le bras ne doit pas le traverser ; pendant la recharge, l'animation mène la main. Réglages : `elbow`, `thickness`, `grip_pitch`, `grip_shift`, `open_fingers`, `open_drum` (doigts ouverts selon le chargeur). Images : `tests/main_chargeur.gd`.
 
-- `scripts/world.gd` : le monde ouvert et les endroits utiles au jeu. `scripts/map_view.gd` : la carte à l'écran (touche M). `tests/carte.gd` enregistre des images, `tests/fps.gd` mesure la fluidité, `tests/saccades.gd` cherche les images figées (à lancer seuls). Un nouveau genre de matériau ou de texte 3D se prépare dans `_warm_up` (`main.gd`), sinon l'image se fige la première fois qu'on le voit.
+- `scripts/world.gd` : le monde ouvert et les endroits utiles au jeu. `scripts/map_view.gd` : la carte à l'écran (touche M). `tests/carte.gd` enregistre des images, `tests/fps.gd` mesure la fluidité, `tests/saccades.gd` cherche les images figées (à lancer seuls). Un nouveau genre de matériau ou de texte 3D se prépare dans `_warm_up` (`main.gd`), sinon l'image se fige la première fois qu'on le voit. Un son long calculé par `sfx.gd` se prépare dans `prepare`, pour la même raison.
 
 - `project.godot` : configuration du projet. `main.tscn` : scène principale (un seul nœud avec `scripts/main.gd`).
 - `scripts/main.gd` : touches, ciel, lumière, carte (trois zones : 1940 à l'ouest, 2027 au centre, 2040 à l'est), apparition des robots.

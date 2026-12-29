@@ -83,6 +83,7 @@ func _initialize() -> void:
 		await _shot(kind + "_ouvert")
 		_check("%s : ouvert, objet sorti" % kind, absf(_lid(model) - closed) > 0.8 and _pickup(kind, id) < 0)
 		opened.append([list, number, closed])
+		player.set("health", 100000.0)   # les soldats du jour 1 tirent sur le joueur immobile
 	await _wait(150)
 	for o in opened:
 		var inside := ((world.get(o[0]) as Array)[o[1]]["model"] as Node3D).find_child("contenu", true, false)

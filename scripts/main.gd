@@ -950,6 +950,7 @@ func _on_weapon_taken(_index: int) -> void:
 func _warm_up() -> void:
 	# La première fois qu'un genre d'objet se dessine, la carte graphique le prépare et l'image se fige
 	# (0,15 s au premier survivant). On les montre donc tous, minuscules, pendant le chargement.
+	Sfx.prepare()
 	var cam: Camera3D = player.get("camera")
 	var stage := Node3D.new()
 	cam.add_child(stage)
