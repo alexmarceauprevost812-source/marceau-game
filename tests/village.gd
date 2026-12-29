@@ -75,6 +75,20 @@ func _initialize() -> void:
 	player.global_position = center + Vector3(10.0, 1.0, -3.4)
 	await _wait(5)
 	_check("magasin et établi dans la base", bool(main.call("shop_near")) and bool(main.call("bench_near")))
+	(main.get("hud") as CanvasLayer).visible = false
+	(player.get("holder") as Node3D).visible = false
+	await _shot("comptoir")
+	player.global_position = center + Vector3(10.6, 1.0, -3.9)
+	player.rotation.y = 0.85
+	await _shot("vitrine")
+	player.global_position = center + Vector3(8.2, 1.0, 0.0)
+	player.rotation.y = -0.3
+	await _shot("armurerie")
+	player.global_position = center + Vector3(10.0, 1.0, -3.4)
+	player.rotation.y = 0.0
+	(player.get("holder") as Node3D).visible = true
+	(main.get("hud") as CanvasLayer).visible = true
+	await _wait(5)
 	# Achats
 	var shop: Control = main.get("magasin")
 	main.set("ferraille", 250)

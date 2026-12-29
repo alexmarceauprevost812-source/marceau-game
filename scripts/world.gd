@@ -64,6 +64,8 @@ var cabin_yards: Array[Vector3] = []      # dehors, près des cordes de bois
 var weapon_spots: Array[Vector3] = []     # carabine (chalet), fusil d'assaut, fusil à impulsion
 var village_flags: Array[MeshInstance3D] = []   # un par village : rouge = ennemi, bleu = repris
 var shop_spots: Array[Vector3] = []       # un par village : devant le comptoir du magasin
+var rifle_mesh: ArrayMesh                 # carabine du mur des armureries (fabriquée une seule fois)
+var scope_mesh: ArrayMesh
 var handgun_spots: Array[Vector3] = []    # pistolet (poste de contrôle), revolver (magasin général)
 
 
@@ -244,37 +246,220 @@ func village_freed(index: int) -> void:
 
 
 func _shop_stand(pos: Vector3) -> void:
-	# Comptoir sous un auvent, étagère d'armes et marchand (en attendant les modèles 3D)
+	# L'armurerie de la base, d'après la photo d'Alex : mur de planches de pin, deux rangées
+	# d'armes debout, un mur de côté, étiquettes de prix, poutres au plafond.
 	var g := group(pos, 0.0)
-	var wood := mat(Color(0.45, 0.31, 0.18), 0.85)
-	var dark := mat(Color(0.12, 0.12, 0.13), 0.5, 0.6)
-	box(g, Vector3(0, 0.5, 0.5), Vector3(4.0, 1.0, 0.6), wood)
-	box(g, Vector3(0, 1.03, 0.5), Vector3(4.2, 0.06, 0.75), mat(Color(0.6, 0.45, 0.28), 0.7), false)
-	box(g, Vector3(0, 1.3, -1.1), Vector3(4.0, 2.6, 0.1), wood)
-	for sx in [-2.0, 2.0]:
-		var x: float = sx
-		box(g, Vector3(x, 1.35, 0.8), Vector3(0.1, 2.7, 0.1), wood, false)
-	for k in range(7):
-		box(g, Vector3(-1.86 + k * 0.62, 2.75, 0.0), Vector3(0.62, 0.06, 2.5), mat(Color(0.15, 0.35, 0.75) if k % 2 == 0 else Color(0.92, 0.92, 0.9), 0.9), false, Vector3(0.12, 0, 0))
-	sign_text(g, Vector3(0, 2.38, 1.12), "MAGASIN DE LA BASE", 34, Color(1.0, 0.9, 0.5))
-	# Marchandise : armes au mur, caisses de munitions, cannes de peinture
-	for k in range(3):
-		box(g, Vector3(-1.3, 1.25 + k * 0.32, -1.02), Vector3(0.9, 0.07, 0.05), dark, false)
-		box(g, Vector3(-0.98, 1.17 + k * 0.32, -1.02), Vector3(0.09, 0.16, 0.05), dark, false)
-	box(g, Vector3(1.4, 1.17, 0.5), Vector3(0.5, 0.22, 0.35), mat(Color(0.2, 0.3, 0.16), 0.8), false)
+	var pine := [mat(Color(0.62, 0.43, 0.25), 0.8), mat(Color(0.57, 0.39, 0.22), 0.8), mat(Color(0.66, 0.47, 0.28), 0.8)]
+	var groove := mat(Color(0.2, 0.13, 0.07), 0.95)
+	var beam := mat(Color(0.48, 0.31, 0.17), 0.85)
+	var back := -1.9
+	# Les murs : fond sombre et planches espacées, comme un vrai présentoir à rainures
+	box(g, Vector3(0, 1.45, back - 0.06), Vector3(5.0, 2.9, 0.06), groove)
+	box(g, Vector3(2.5, 1.45, -0.75), Vector3(0.06, 2.9, 2.36), groove)
+	for k in range(14):
+		var y := 0.105 + k * 0.207
+		box(g, Vector3(0, y, back), Vector3(5.0, 0.185, 0.05), pine[k % 3], false)
+		box(g, Vector3(2.45, y, -0.75), Vector3(0.05, 0.185, 2.3), pine[(k + 1) % 3], false)
+	box(g, Vector3(0, 0.015, -0.6), Vector3(5.0, 0.03, 2.7), mat(Color(0.55, 0.55, 0.53), 0.9), false)
+	# Poteaux, poutres et toit
+	box(g, Vector3(-2.45, 1.45, 0.8), Vector3(0.12, 2.9, 0.12), beam)
+	box(g, Vector3(2.45, 1.45, 0.8), Vector3(0.12, 2.9, 0.12), beam)
+	for k in range(6):
+		box(g, Vector3(-2.3 + k * 0.92, 2.85, -0.5), Vector3(0.09, 0.14, 2.9), beam, false)
+	box(g, Vector3(0, 2.905, -0.5), Vector3(5.3, 0.03, 3.1), pine[1], false)
+	box(g, Vector3(0, 2.96, -0.5), Vector3(5.4, 0.08, 3.2), mat(Color(0.15, 0.35, 0.75), 0.85))
+	box(g, Vector3(0, 2.78, 1.02), Vector3(3.4, 0.42, 0.06), beam, false)
+	sign_text(g, Vector3(0, 2.78, 1.06), "ARMURERIE DE LA BASE", 44, Color(1.0, 0.9, 0.5))
+	# Le comptoir
+	box(g, Vector3(-0.3, 0.5, 0.5), Vector3(4.2, 1.0, 0.6), beam)
+	box(g, Vector3(-0.3, 1.03, 0.5), Vector3(4.4, 0.06, 0.75), pine[2], false)
+	# Deux rangées au fond, deux sur le côté
+	var spots: Array[Transform3D] = []
+	for row in [0.3, 1.56]:
+		var base_y: float = row
+		for k in range(2, 15):   # les deux premières places sont derrière la vitrine
+			spots.append(Transform3D(Basis.IDENTITY, Vector3(-2.32 + k * 0.3, base_y, back + 0.06)))
+		for k in range(6):
+			spots.append(Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(2.39, base_y, back + 0.42 + k * 0.32)))
+	_gun_wall(g, spots, [], false)
+	_gun_case(g, Vector3(-2.28, 0, -0.85))
+	box(g, Vector3(0, 1.49, back + 0.035), Vector3(0.95, 0.12, 0.02), mat(Color(0.93, 0.95, 0.93), 0.6), false)
+	sign_text(g, Vector3(0, 1.49, back + 0.05), "ARMES LONGUES", 20, Color(0.1, 0.35, 0.4))
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(-0.3, 2.5, -0.5)
+	lamp.light_color = Color(1.0, 0.9, 0.75)
+	lamp.light_energy = 0.7
+	lamp.omni_range = 4.5
+	g.add_child(lamp)
+	# Sur le comptoir : caisse de munitions et cannes de peinture
+	box(g, Vector3(0.35, 1.17, 0.5), Vector3(0.5, 0.22, 0.35), mat(Color(0.2, 0.3, 0.16), 0.8), false)
 	var paints := [Color(0.72, 0.6, 0.4), Color(0.9, 0.7, 0.15), Color(0.2, 1.0, 0.4), Color(0.95, 0.45, 0.1)]
 	for k in range(4):
-		cyl(g, Vector3(-1.6 + k * 0.16, 1.17, 0.5), 0.05, 0.22, mat(paints[k], 0.5), false)
+		cyl(g, Vector3(-1.9 + k * 0.16, 1.17, 0.5), 0.05, 0.22, mat(paints[k], 0.5), false)
 	# Le marchand
 	var coat := mat(Color(0.2, 0.28, 0.4), 0.95)
 	var skin := mat(Color(0.8, 0.62, 0.5), 0.8)
-	cyl(g, Vector3(0.3, 0.45, -0.25), 0.17, 0.9, mat(Color(0.2, 0.2, 0.22), 0.95), false)
-	cyl(g, Vector3(0.3, 1.18, -0.25), 0.21, 0.6, coat, false, 0.17)
+	cyl(g, Vector3(1.05, 0.45, -0.25), 0.17, 0.9, mat(Color(0.2, 0.2, 0.22), 0.95), false)
+	cyl(g, Vector3(1.05, 1.18, -0.25), 0.21, 0.6, coat, false, 0.17)
 	for sx in [-0.25, 0.25]:
 		var ax: float = sx
-		cyl(g, Vector3(0.3 + ax, 1.2, -0.12), 0.055, 0.55, coat, false, -1.0, Vector3(-0.7, 0, 0))
-	cyl(g, Vector3(0.3, 1.63, -0.25), 0.1, 0.24, skin, false)
-	cyl(g, Vector3(0.3, 1.78, -0.25), 0.115, 0.12, mat(Color(0.6, 0.12, 0.1), 0.95), false, 0.08)
+		cyl(g, Vector3(1.05 + ax, 1.2, -0.12), 0.055, 0.55, coat, false, -1.0, Vector3(-0.7, 0, 0))
+	cyl(g, Vector3(1.05, 1.63, -0.25), 0.1, 0.24, skin, false)
+	cyl(g, Vector3(1.05, 1.78, -0.25), 0.115, 0.12, mat(Color(0.6, 0.12, 0.1), 0.95), false, 0.08)
+
+
+func _gun_case(g: Node3D, at: Vector3) -> void:
+	# La vitrine en verre (deuxième photo d'Alex) : armes couchées sur des crochets de métal,
+	# canon vers la rue. On la voit de côté, depuis le comptoir.
+	var frame := mat(Color(0.6, 0.62, 0.64), 0.4, 0.6)
+	var length := 1.7
+	var high := 2.6
+	box(g, at + Vector3(-0.17, high * 0.5, 0), Vector3(0.03, high, length), mat(Color(0.82, 0.86, 0.9), 0.7))
+	box(g, at + Vector3(0, 0.12, 0), Vector3(0.36, 0.24, length), frame)
+	box(g, at + Vector3(0, high, 0), Vector3(0.36, 0.06, length), frame, false)
+	for sz in [-0.5, 0.0, 0.5]:
+		box(g, at + Vector3(0.17, high * 0.5, float(sz) * length), Vector3(0.03, high, 0.03), frame, false)
+	box(g, at + Vector3(0.1, high - 0.05, 0), Vector3(0.06, 0.03, length - 0.1), mat(Color(0.95, 0.98, 1.0), 0.5, 0.0, 3.0), false)
+	# Deux montants, avec un crochet sous chaque arme
+	var rows := 9
+	var spots: Array[Transform3D] = []
+	# Dans la forme de l'arme : +Y = canon, +X = dessous. Ici : canon vers +Z, dessous vers le bas.
+	var lying := Basis(Vector3.DOWN, Vector3.BACK, Vector3.LEFT)
+	for sz in [-0.32, 0.28]:
+		box(g, at + Vector3(-0.12, high * 0.5, float(sz)), Vector3(0.03, high - 0.3, 0.05), frame, false)
+	for k in range(rows):
+		var y := 0.5 + k * 0.235
+		var shift := -0.62 + (k % 3) * 0.05
+		spots.append(Transform3D(lying, at + Vector3(0.02, y, shift)))
+		for sz in [-0.02, 0.28]:
+			box(g, at + Vector3(-0.04, y - 0.055, float(sz)), Vector3(0.16, 0.012, 0.035), frame, false)
+			box(g, at + Vector3(0.045, y - 0.04, float(sz)), Vector3(0.012, 0.04, 0.035), frame, false)
+	var camo := Color(0.36, 0.33, 0.22)
+	var walnut := Color(0.33, 0.17, 0.08)
+	_gun_wall(g, spots, [Color(0.06, 0.06, 0.065), walnut, Color(0.38, 0.2, 0.1), camo, Color(0.62, 0.05, 0.05), Color(0.5, 0.25, 0.1), Color(0.06, 0.06, 0.065), camo, walnut], true)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.8, 0.92, 1.0, 0.1)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	glass.metallic_specular = 0.9
+	var pane := box(g, at + Vector3(0.175, high * 0.5, 0), Vector3(0.008, high - 0.2, length), glass, false)
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _gun_wall(g: Node3D, spots: Array[Transform3D], colors: Array, lying: bool) -> void:
+	# Les carabines du mur : une seule forme répétée (rapide à dessiner), la crosse change de couleur.
+	# Forme originale, debout : crosse en bas (y = 0), bout du canon en haut (y = 1,12).
+	if rifle_mesh == null:
+		_make_rifle()
+	var stocks := [Color(0.05, 0.05, 0.055), Color(0.05, 0.05, 0.055), Color(0.3, 0.16, 0.08), Color(0.08, 0.08, 0.085), Color(0.4, 0.22, 0.11), Color(0.05, 0.05, 0.055), Color(0.24, 0.12, 0.06), Color(0.3, 0.33, 0.2)]
+	if not colors.is_empty():
+		stocks = colors
+	var scoped: Array[Transform3D] = []
+	var tags: Array[Transform3D] = []
+	var guns := MultiMesh.new()
+	guns.transform_format = MultiMesh.TRANSFORM_3D
+	guns.use_colors = true
+	guns.mesh = rifle_mesh
+	guns.instance_count = spots.size()
+	for i in range(spots.size()):
+		guns.set_instance_transform(i, spots[i])
+		guns.set_instance_color(i, stocks[(i if lying else i * 5 + i / 7) % stocks.size()])
+		if i % 3 != 1:
+			scoped.append(spots[i])
+		tags.append(spots[i] * Transform3D(Basis(Vector3.BACK, 0.12 - (i % 4) * 0.08), Vector3(0.1, 0.44 + (i % 3) * 0.05, -0.035) if lying else Vector3(0.075, 0.33 - (i % 3) * 0.03, 0.03)))
+	var tag := BoxMesh.new()
+	tag.size = Vector3(0.05, 0.075, 0.003)
+	tag.material = mat(Color(0.97, 0.97, 0.95), 0.8)
+	for part in [guns, _copies(scope_mesh, scoped), _copies(tag, tags)]:
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = part
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 70.0
+		g.add_child(mi)
+
+
+func _copies(mesh: Mesh, spots: Array[Transform3D]) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = spots.size()
+	for i in range(spots.size()):
+		mm.set_instance_transform(i, spots[i])
+	return mm
+
+
+func _make_rifle() -> void:
+	var stock_mat := StandardMaterial3D.new()
+	stock_mat.vertex_color_use_as_albedo = true
+	stock_mat.vertex_color_is_srgb = true
+	stock_mat.roughness = 0.55
+	var steel := mat(Color(0.07, 0.07, 0.08), 0.35, 0.6)
+	# La crosse : un profil découpé, avec de l'épaisseur
+	var outline := PackedVector2Array([Vector2(-0.004, 0), Vector2(0.112, 0.012), Vector2(0.108, 0.06), Vector2(0.058, 0.27),
+		Vector2(0.078, 0.35), Vector2(0.066, 0.375), Vector2(0.04, 0.395), Vector2(0.04, 0.6), Vector2(0.03, 0.74), Vector2(0.0, 0.75),
+		Vector2(0.0, 0.42), Vector2(0.016, 0.345), Vector2(0.006, 0.27)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(Color.WHITE)
+	var half := 0.019
+	var tris := Geometry2D.triangulate_polygon(outline)
+	for side in [-1.0, 1.0]:
+		var z: float = side * half
+		for t in range(0, tris.size(), 3):
+			_tri(st, _at(outline[tris[t]], z), _at(outline[tris[t + 1]], z), _at(outline[tris[t + 2]], z), Vector3(0, 0, side))
+	for i in range(outline.size()):
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var along := b - a
+		var out := Vector3(along.y, -along.x, 0).normalized()
+		_tri(st, _at(a, -half), _at(b, -half), _at(b, half), out)
+		_tri(st, _at(a, -half), _at(b, half), _at(a, half), out)
+	rifle_mesh = st.commit()
+	rifle_mesh.surface_set_material(0, stock_mat)
+	# Le métal : canon, boîtier, levier de culasse, pontet
+	var metal := SurfaceTool.new()
+	metal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_tube(metal, Vector3(-0.004, 0.4, 0), Vector3(-0.004, 1.12, 0), 0.0095)
+	_add_tube(metal, Vector3(0.0, 0.37, 0), Vector3(0.0, 0.58, 0), 0.018)
+	_add_tube(metal, Vector3(0.0, 0.41, 0.01), Vector3(0.03, 0.395, 0.055), 0.0055)
+	_add_tube(metal, Vector3(0.03, 0.395, 0.05), Vector3(0.033, 0.393, 0.066), 0.011)
+	_add_tube(metal, Vector3(0.04, 0.4, 0), Vector3(0.068, 0.42, 0), 0.004)
+	_add_tube(metal, Vector3(0.068, 0.42, 0), Vector3(0.068, 0.455, 0), 0.004)
+	_add_tube(metal, Vector3(0.068, 0.455, 0), Vector3(0.04, 0.475, 0), 0.004)
+	metal.commit(rifle_mesh)
+	rifle_mesh.surface_set_material(1, steel)
+	# La lunette, posée sur deux armes sur trois
+	var glass := SurfaceTool.new()
+	glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_tube(glass, Vector3(-0.045, 0.36, 0), Vector3(-0.045, 0.66, 0), 0.0125)
+	_add_tube(glass, Vector3(-0.045, 0.35, 0), Vector3(-0.045, 0.41, 0), 0.019)
+	_add_tube(glass, Vector3(-0.045, 0.6, 0), Vector3(-0.045, 0.68, 0), 0.022)
+	_add_tube(glass, Vector3(-0.045, 0.45, 0), Vector3(-0.01, 0.45, 0), 0.007)
+	_add_tube(glass, Vector3(-0.045, 0.55, 0), Vector3(-0.01, 0.55, 0), 0.007)
+	scope_mesh = glass.commit()
+	scope_mesh.surface_set_material(0, steel)
+
+
+func _at(p: Vector2, z: float) -> Vector3:
+	return Vector3(p.x, p.y, z)
+
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+	# Ajoute un triangle, toujours dans le bon sens (visible du côté de « normal »)
+	var points := [a, c, b] if (b - a).cross(c - a).dot(normal) > 0.0 else [a, b, c]
+	for p in points:
+		st.set_normal(normal)
+		st.add_vertex(p as Vector3)
+
+
+func _add_tube(st: SurfaceTool, from: Vector3, to: Vector3, radius: float) -> void:
+	var tube := CylinderMesh.new()
+	tube.top_radius = radius
+	tube.bottom_radius = radius
+	tube.height = from.distance_to(to)
+	tube.radial_segments = 10
+	tube.rings = 1
+	st.append_from(tube, 0, Transform3D(Basis(Quaternion(Vector3.UP, (to - from).normalized())), (from + to) * 0.5))
 
 
 # ---------------------------------------------------------------- sol, routes, rivière
