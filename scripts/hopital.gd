@@ -152,7 +152,7 @@ func _lamp(g: Node3D, pos: Vector3, real: bool) -> void:
 		g.add_child(light)
 
 
-func _bed(g: Node3D, pos: Vector3, yaw: float, used: bool) -> void:
+func _bed(g: Node3D, pos: Vector3, yaw: float, used: bool) -> Node3D:
 	# Lit de camp : cadre de métal, toile verte, drap blanc et oreiller
 	var bed := Node3D.new()
 	bed.position = pos
@@ -167,6 +167,7 @@ func _bed(g: Node3D, pos: Vector3, yaw: float, used: bool) -> void:
 	_box(bed, Vector3(0, 0.6, -0.75), Vector3(0.46, 0.1, 0.28), _mat(Color(0.97, 0.97, 0.96), 1.0), false)
 	if used:
 		_box(bed, Vector3(0, 0.6, 0.45), Vector3(0.76, 0.05, 0.9), _mat(Color(0.35, 0.4, 0.3), 1.0), false)
+	return bed
 
 
 func _shelf(g: Node3D, pos: Vector3, yaw: float) -> void:
@@ -213,8 +214,8 @@ func _ward(g: Node3D) -> void:
 	# La salle des lits pour les réfugiés blessés
 	for k in range(4):
 		var z := -2.4 + k * 1.75
-		_bed(g, Vector3(-1.45, 0, z), -PI * 0.5 + PI, k % 2 == 0)
-		_bed(g, Vector3(1.45, 0, z), -PI * 0.5, k % 3 == 0)
+		w.hospital_beds.append(_bed(g, Vector3(-1.45, 0, z), -PI * 0.5 + PI, k % 2 == 0))
+		w.hospital_beds.append(_bed(g, Vector3(1.45, 0, z), -PI * 0.5, k % 3 == 0))
 	_lamp(g, Vector3(0, 2.4, -1.5), false)
 	_lamp(g, Vector3(0, 2.4, 1.5), true)
 	_shelf(g, Vector3(0, 0, 3.7), PI)

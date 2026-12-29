@@ -65,6 +65,7 @@ var cabin_yards: Array[Vector3] = []      # dehors, près des cordes de bois
 var weapon_spots: Array[Vector3] = []     # carabine (chalet), fusil d'assaut, fusil à impulsion
 var village_flags: Array[MeshInstance3D] = []   # un par village : rouge = ennemi, bleu = repris
 var shop_spots: Array[Vector3] = []       # un par village : devant le comptoir du magasin
+var hospital_beds: Array[Node3D] = []    # lits où le joueur peut se coucher (hôpital du Camp 54)
 var rifle_mesh: ArrayMesh                 # carabine du mur des armureries (fabriquée une seule fois)
 var scope_mesh: ArrayMesh
 var handgun_spots: Array[Vector3] = []    # pistolet (poste de contrôle), revolver (magasin général)

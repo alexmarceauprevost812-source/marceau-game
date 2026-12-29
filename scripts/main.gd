@@ -90,6 +90,8 @@ var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 
 var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
+const BED_TIME := 4.0             # secondes couché pour retrouver toute sa santé
+var in_bed: bool = false
 var map_view: Control
 var etabli: Control
 var near_bench: bool = false
@@ -639,7 +641,7 @@ func _physics_process(delta: float) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 		get_tree().reload_current_scene()
 		return
-	if magasin.visible:
+	if magasin.visible or in_bed:
 		return
 	if Input.is_action_just_pressed("book"):
 		open_book()
@@ -652,6 +654,12 @@ func _physics_process(delta: float) -> void:
 		hud.call("set_hint", "E : magasin   ·   T : établi")
 		if Input.is_action_just_pressed("interact") and not etabli.visible and float(magasin.get("cooldown")) <= 0.0:
 			magasin.call("open")
+		return
+	var bed := _bed_near()
+	if bed != null:
+		hud.call("set_hint", "E : te coucher et guérir")
+		if Input.is_action_just_pressed("interact"):
+			lie_down(bed)
 		return
 	# Cherche l'arme à ramasser la plus proche
 	var nearest := -1
@@ -1096,6 +1104,69 @@ func _try_free_village(i: int) -> void:
 	_refresh_goals()
 	if not won:
 		hud.call("show_message", "%s EST LIBRE !\nLe village devient une base : magasin et établi près du drapeau." % String((world.get("VILLAGES") as Array)[i]["name"]).to_upper())
+
+
+func _bed_near() -> Node3D:
+	# Le lit de l'hôpital le plus proche, s'il est à portée de main
+	var best: Node3D = null
+	var limit := 1.7
+	for b in (world.get("hospital_beds") as Array):
+		var d := (b as Node3D).global_position - player.global_position
+		d.y = 0.0
+		if d.length() < limit:
+			limit = d.length()
+			best = b
+	return best
+
+
+func lie_down(bed: Node3D) -> void:
+	# On se couche, la santé remonte au plein en quelques secondes, puis on se relève.
+	# Un coup reçu réveille tout de suite.
+	if in_bed or resting:
+		return
+	if float(player.get("health")) >= 100.0:
+		hud.call("show_message", "Tu es déjà en pleine santé.")
+		return
+	if not bool(player.call("_is_safe")):
+		hud.call("show_message", "Trop dangereux de te coucher : l'ennemi est tout près.")
+		return
+	in_bed = true
+	player.set("frozen", true)
+	player.velocity = Vector3.ZERO
+	hud.call("set_hint", "")
+	var cam: Camera3D = player.get("camera")
+	var holder: Node3D = player.get("holder")
+	holder.visible = false
+	var standing := cam.transform
+	var up := cam.global_transform
+	var head := bed.to_global(Vector3(0, 0.88, -0.72))
+	var lying := Transform3D(Basis.IDENTITY, head).looking_at(bed.to_global(Vector3(0, 1.75, 0.9)), Vector3.UP)
+	var down := create_tween()
+	down.tween_property(cam, "global_transform", lying, 1.0).from(up).set_trans(Tween.TRANS_SINE)
+	await down.finished
+	var step := (100.0 - float(player.get("health"))) / BED_TIME
+	var hurt := false
+	while float(player.get("health")) < 100.0:
+		await get_tree().physics_frame
+		if float(player.get("since_hit")) < 5.0:
+			hurt = true
+			break
+		player.set("health", minf(100.0, float(player.get("health")) + step * get_physics_process_delta_time()))
+		player.call("_refresh_hud")
+		hud.call("set_channel", "Tu te reposes...  %d %%" % int(player.get("health")))
+	hud.call("set_channel", "")
+	if hurt:
+		hud.call("show_message", "On t'attaque ! Debout !")
+	else:
+		hud.call("flash_heal")
+		hud.call("show_message", "Tu es en pleine santé.")
+	var rise := create_tween()
+	rise.tween_property(cam, "transform", standing, 0.2 if hurt else 0.8).set_trans(Tween.TRANS_SINE)
+	await rise.finished
+	cam.transform = standing
+	holder.visible = true
+	player.set("frozen", false)
+	in_bed = false
 
 
 func shop_near() -> bool:
