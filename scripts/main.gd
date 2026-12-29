@@ -144,8 +144,9 @@ func _ready() -> void:
 	add_child(player)
 	player.connect("weapon_taken", _on_weapon_taken)
 
-	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dans la caisse
+	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dehors dans la cage
 	_build_tent()
+	_build_cage()
 	_place_pickups()
 	_remove_taken()
 	_start_siren()
@@ -171,7 +172,7 @@ func _ready() -> void:
 	magasin.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
-		hud.call("show_message", "La sirène hurle... Prends l'arme dans la caisse.")
+		hud.call("show_message", "La sirène hurle... Sors de la tente et prends l'arme dans la cage.")
 	else:
 		# Partie reprise : on se réveille là où on a monté le camp de survie, arme en main
 		var at: Array = loaded.get("pos", [])
@@ -425,23 +426,88 @@ func _build_tent() -> void:
 	_box(Vector3(1.7, 0.15, cz + 1.8), Vector3(0.7, 0.3, 1.9), wood, false)
 	_box(Vector3(-1.9, 0.25, cz + 2.4), Vector3(0.5, 0.5, 0.4), _mat(Color(0.35, 0.3, 0.2), 1.0), false)
 
-	# Caisse d'armes ouverte, avec de la paille et son couvercle posé contre elle
-	var c := Vector3(-0.4, 0, cz - 1.9)
-	_box(c + Vector3(0, 0.25, 0), Vector3(1.2, 0.5, 0.6), wood, true).visible = false
-	_box(c + Vector3(0, 0.03, 0), Vector3(1.2, 0.06, 0.6), wood, false)
-	_box(c + Vector3(0, 0.25, 0.28), Vector3(1.2, 0.5, 0.04), wood, false)
-	_box(c + Vector3(0, 0.25, -0.28), Vector3(1.2, 0.5, 0.04), wood, false)
-	_box(c + Vector3(0.58, 0.25, 0), Vector3(0.04, 0.5, 0.6), wood, false)
-	_box(c + Vector3(-0.58, 0.25, 0), Vector3(0.04, 0.5, 0.6), wood, false)
-	_box(c + Vector3(0, 0.2, 0), Vector3(1.1, 0.25, 0.5), straw, false)
-	var lid := _box(c + Vector3(-0.95, 0.3, 0), Vector3(0.05, 0.62, 1.2), wood, false)
-	lid.rotation.z = -0.35
-	lid.rotation.y = PI / 2.0 * 0.0
-	for i in range(3):
-		_box(c + Vector3(-0.4 + i * 0.4, 0.25, -0.305), Vector3(0.06, 0.5, 0.012), steel, false)
 
-	# L'arme, couchée dans la paille
-	_add_pickup(0, c + Vector3(0.05, 0.37, 0), false)
+func _build_cage() -> void:
+	# La cage d'armes, dehors, juste devant la tente. Porte ouverte vers le joueur (vers +Z).
+	var c := Vector3(2.9, 0, 35.6)
+	var steel := _mat(Color(0.28, 0.3, 0.32), 0.45, 0.8)
+	var wood := _mat(Color(0.5, 0.35, 0.2), 0.85)
+	var straw := _mat(Color(0.75, 0.65, 0.35), 1.0)
+	var w := 2.0
+	var d := 1.2
+	var h := 2.1
+	# Plancher, toit et montants
+	_box(c + Vector3(0, 0.05, 0), Vector3(w, 0.1, d), wood, false)
+	_box(c + Vector3(0, h, 0), Vector3(w + 0.1, 0.05, d + 0.1), steel, false)
+	for sx in [-0.5, 0.5]:
+		for sz in [-0.5, 0.5]:
+			_box(c + Vector3(float(sx) * w, h * 0.5, float(sz) * d), Vector3(0.07, h, 0.07), steel, false)
+	# Barreaux : derrière et sur les côtés (avec des murs invisibles pour ne pas passer à travers)
+	for k in range(1, 14):
+		_box(c + Vector3(-w * 0.5 + k * w / 14.0, h * 0.5, -d * 0.5), Vector3(0.018, h, 0.018), steel, false)
+	for k in range(1, 9):
+		for sx in [-0.5, 0.5]:
+			_box(c + Vector3(float(sx) * w, h * 0.5, -d * 0.5 + k * d / 9.0), Vector3(0.018, h, 0.018), steel, false)
+	for y in [0.7, 1.4]:
+		var bar_y: float = y
+		_box(c + Vector3(0, bar_y, -d * 0.5), Vector3(w, 0.03, 0.03), steel, false)
+		for sx in [-0.5, 0.5]:
+			_box(c + Vector3(float(sx) * w, bar_y, 0), Vector3(0.03, 0.03, d), steel, false)
+	_box(c + Vector3(0, h * 0.5, -d * 0.5), Vector3(w, h, 0.08), steel).visible = false
+	for sx in [-0.5, 0.5]:
+		_box(c + Vector3(float(sx) * w, h * 0.5, 0), Vector3(0.08, h, d), steel).visible = false
+	# La porte, grande ouverte sur la droite
+	var hinge := Node3D.new()
+	hinge.position = c + Vector3(w * 0.5, 0, d * 0.5)
+	hinge.rotation.y = -0.45
+	add_child(hinge)
+	for y in [0.12, 1.05, 2.0]:
+		_child_box(hinge, Vector3(0.45, float(y), 0), Vector3(0.9, 0.04, 0.04), steel)
+	for k in range(8):
+		_child_box(hinge, Vector3(k * 0.9 / 7.0, 1.06, 0), Vector3(0.018, 1.9, 0.018), steel)
+	# L'établi de bois avec de la paille, et l'arme couchée dessus
+	_box(c + Vector3(0, 0.45, -0.12), Vector3(1.7, 0.8, 0.7), wood)
+	_box(c + Vector3(0, 0.88, -0.12), Vector3(1.6, 0.06, 0.6), straw, false)
+	# Lampe et panneau
+	_box(c + Vector3(0, h - 0.09, 0.1), Vector3(0.3, 0.06, 0.12), _mat(Color(1.0, 0.85, 0.55), 0.5, 0.0, 4.0), false)
+	var lamp := OmniLight3D.new()
+	lamp.position = c + Vector3(0, h - 0.3, 0.2)
+	lamp.light_color = Color(1.0, 0.85, 0.6)
+	lamp.light_energy = 1.6
+	lamp.omni_range = 4.0
+	add_child(lamp)
+	_box(c + Vector3(0, h + 0.2, d * 0.5), Vector3(1.0, 0.32, 0.04), wood, false)
+	var plate := Label3D.new()
+	plate.text = "ARMES"
+	plate.font_size = 64
+	plate.pixel_size = 0.004
+	plate.outline_size = 10
+	plate.position = c + Vector3(0, h + 0.2, d * 0.5 + 0.025)
+	add_child(plate)
+	_add_pickup(0, c + Vector3(0.05, 0.97, -0.05), false)
+
+
+func _camp_tent(pos: Vector3, canvas: Material, wood: Material) -> void:
+	# Une des 10 tentes du camp : on peut entrer dedans, il y a un lit de camp
+	var w := 3.2
+	var h := 2.0
+	var l := 3.6
+	var slope := Vector2(w * 0.5, h).length()
+	for side in [-1.0, 1.0]:
+		var x: float = side
+		var panel := _box(pos + Vector3(x * w * 0.25, h * 0.5, 0), Vector3(slope, 0.05, l), canvas)
+		panel.rotation.z = -x * atan2(h, w * 0.5)
+	var back := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(w, h, 0.05)
+	prism.material = canvas
+	back.mesh = prism
+	back.position = pos + Vector3(0, h * 0.5, l * 0.5)
+	add_child(back)
+	_box(pos + Vector3(0, h * 0.5, l * 0.5), Vector3(w * 0.6, h, 0.08), canvas).visible = false
+	_box(pos + Vector3(0, h * 0.5, -l * 0.5), Vector3(0.06, h, 0.06), wood, false)
+	_box(pos + Vector3(0.6, 0.2, 0.5), Vector3(0.6, 0.08, 1.8), wood, false)
+	_box(pos + Vector3(0.6, 0.27, 0.5), Vector3(0.56, 0.06, 1.7), _mat(Color(0.35, 0.33, 0.28), 1.0), false)
 
 
 func _add_pickup(index: int, pos: Vector3, spin: bool) -> void:
@@ -1229,14 +1295,11 @@ func _build_camp() -> void:
 	# Le camp des réfugiés, autour de la tente de départ
 	var canvas := _mat(Color(0.3, 0.33, 0.22), 1.0)
 	var wood := _mat(Color(0.5, 0.35, 0.2), 0.85)
-	for spot in [Vector3(-7, 0, 44), Vector3(7, 0, 44), Vector3(-7, 0, 39), Vector3(7, 0, 39)]:
-		var tent := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(3.2, 2.0, 3.6)
-		prism.material = canvas
-		tent.mesh = prism
-		tent.position = (spot as Vector3) + Vector3(0, 1.0, 0)
-		add_child(tent)
+	# Dix tentes : deux de chaque côté de la nôtre, six derrière
+	for spot in [Vector3(-7, 0, 44), Vector3(7, 0, 44), Vector3(-7, 0, 39), Vector3(7, 0, 39),
+			Vector3(-7, 0, 49.5), Vector3(0, 0, 50.5), Vector3(7, 0, 49.5),
+			Vector3(-7, 0, 55), Vector3(0, 0, 56), Vector3(7, 0, 55)]:
+		_camp_tent(spot, canvas, wood)
 	# Feu de camp
 	_cyl(Vector3(-3.5, 0.1, 38.5), 0.5, 0.2, _mat(Color(0.25, 0.25, 0.25)), false)
 	_box(Vector3(-3.5, 0.3, 38.5), Vector3(0.3, 0.3, 0.3), _mat(Color(1.0, 0.5, 0.1), 0.5, 0.0, 3.0), false)
