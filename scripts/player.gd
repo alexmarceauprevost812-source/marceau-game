@@ -281,6 +281,9 @@ func _load_glb_weapon(path: String) -> Dictionary:
 		var fix := BrasModifier.new()
 		arm.add_child(fix)
 		fix.setup(camera)
+		fix.gun = gun
+		fix.anim = anim
+		fix.magazine = gun.get_node_or_null("chargeur") as MeshInstance3D
 	return {"model": root, "mats": {1: paints, 2: []}, "mag_node": null, "glb": gun, "anim": anim}
 
 

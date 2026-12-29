@@ -69,7 +69,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 
 ## Organisation
 
-- `scripts/bras_modifier.gd` : bras gauche en vue du joueur (manche amincie, coude accroché sous l'écran ; la main suit les animations). Réglages : `elbow` et `thickness`.
+- `scripts/bras_modifier.gd` : bras gauche en vue du joueur (manche amincie, coude accroché sous l'écran ; la main suit les animations). Hors recharge, la main gauche tient le chargeur (décidé par Alex) et le bras ne doit pas le traverser ; pendant la recharge, l'animation mène la main. Réglages : `elbow`, `thickness`, `grip_pitch`, `grip_shift`. Images : `tests/main_chargeur.gd`.
 
 - `scripts/world.gd` : le monde ouvert et les endroits utiles au jeu. `scripts/map_view.gd` : la carte à l'écran (touche M). `tests/carte.gd` enregistre des images, `tests/fps.gd` mesure la fluidité.
 
