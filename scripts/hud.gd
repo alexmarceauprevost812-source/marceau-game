@@ -1,6 +1,8 @@
 extends CanvasLayer
 # Affichage à l'écran : viseur, vie, munitions, arme, score.
 
+const MESSAGE_WIDTH := 660.0     # place libre entre les barres et les munitions
+
 var health_bar: ProgressBar
 var mana_bar: ProgressBar
 var stamina_bar: ProgressBar
@@ -140,12 +142,29 @@ func _ready() -> void:
 	channel_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	channel_label.position.y += 110
 
-	# Message au centre, en haut
-	message_label = _label(root, "", 24)
+	# Message en bas au centre, comme un sous-titre : il ne cache ni la liste, ni les barres, ni les munitions
+	message_label = _label(root, "", 21)
 	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message_label.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
-	message_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 200)
+	message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	message_label.anchor_left = 0.5
+	message_label.anchor_right = 0.5
+	message_label.anchor_top = 1.0
+	message_label.anchor_bottom = 1.0
+	message_label.offset_left = -MESSAGE_WIDTH * 0.5
+	message_label.offset_right = MESSAGE_WIDTH * 0.5
+	message_label.offset_bottom = -138.0
+	message_label.offset_top = -138.0
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.0, 0.0, 0.0, 0.45)
+	back.set_corner_radius_all(8)
+	back.content_margin_left = 14
+	back.content_margin_right = 14
+	back.content_margin_top = 5
+	back.content_margin_bottom = 6
+	message_label.add_theme_stylebox_override("normal", back)
+	message_label.visible = false
 
 	# Résumé de la journée, affiché sous la lune
 	summary_panel = ColorRect.new()
@@ -236,7 +255,7 @@ func _process(delta: float) -> void:
 	if message_time > 0.0:
 		message_time -= delta
 		if message_time <= 0.0:
-			message_label.text = ""
+			_clear_message()
 	if damage_alpha > 0.0:
 		damage_alpha = maxf(0.0, damage_alpha - delta)
 		damage_rect.color.a = damage_alpha
@@ -285,7 +304,7 @@ func set_camp(text: String) -> void:
 
 func show_summary(text: String) -> void:
 	summary_label.text = text
-	message_label.text = ""
+	_clear_message()
 	message_time = 0.0
 	summary_panel.visible = true
 
@@ -313,8 +332,15 @@ func set_hint(text: String) -> void:
 		hint_at = Time.get_ticks_msec()
 
 
+func _clear_message() -> void:
+	message_label.text = ""
+	message_label.visible = false
+
+
 func show_message(text: String) -> void:
 	message_label.text = text
+	message_label.visible = text != ""
+	message_label.offset_top = message_label.offset_bottom      # reprend sa hauteur exacte, vers le haut
 	message_time = 5.0
 
 

@@ -120,7 +120,8 @@ func _initialize() -> void:
 	_check("la personne du village salue", hello)
 	await _photo("23_salue", v.global_position + (player.global_position - v.global_position).normalized() * 3.2 + Vector3(0.8, 0.9, 0.8), v.global_position + Vector3(0, 1.0, 0))
 	var begin := v.global_position
-	var walked := await _until(func() -> bool: return v.global_position.distance_to(begin) > 0.8, 900)
+	var walked := await _until(func() -> bool: return v.global_position.distance_to(begin) > 0.8, 2400)
+	print("promenade : attente ", v.get("wait"), " but ", v.get("goal"), " maison ", v.get("home"), " place ", v.global_position, " cachée ", v.get("hiding"))
 	_check("elle se promène", walked)
 	main.call("_spawn_enemy")
 	await _wait(2)

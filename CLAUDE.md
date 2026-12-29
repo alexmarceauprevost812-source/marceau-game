@@ -125,7 +125,7 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 - `scripts/enemy.gd` : ennemis, soit infecté (frappe au contact), soit soldat (tire de loin).
 - `scripts/ally.gd` : allié en danger ; on gagne sa confiance en détruisant ses attaquants, puis on l'engage (touche E) et il combat avec le joueur.
 - `scripts/fireball.gd` : sort boule de feu.
-- `scripts/hud.gd` : viseur, vie, mana, munitions, score.
+- `scripts/hud.gd` : viseur, vie, mana, munitions, score. Les messages jaunes s'affichent en bas au centre, comme des sous-titres (demandé par Alex : ils cachaient la liste de gauche). Test : `tests/ecran.gd`.
 - `tests/campagne.gd` : images du Camp 54, de la nuit, du bouclier et du résumé. `tests/perso.gd` : images des ennemis.
 - `tests/smoke.gd` : test automatique. `tests/preview.gd` : enregistre des images de chaque arme et du sort.
 - `jouer.bat` : double-clic pour lancer le jeu.
