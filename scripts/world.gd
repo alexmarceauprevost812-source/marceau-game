@@ -1,5 +1,6 @@
 extends Node3D
 const Decor := preload("res://scripts/decor.gd")
+const Chalet := preload("res://scripts/chalet.gd")
 const Hopital := preload("res://scripts/hopital.gd")
 # Le monde ouvert de 2027 : huit petits villages du Québec, des routes qui font des boucles,
 # une rivière et ses ponts, et une grande forêt de sapins remplie de choses à découvrir :
@@ -44,6 +45,10 @@ const CABINS: Array[Dictionary] = [
 	{"pos": Vector3(65, 0, -765), "yaw": -1.2},
 ]
 const RIVER_Z := -530.0
+const HIDDEN_CABIN := Vector3(-470, 0, -1055)   # le chalet caché, au pied des montagnes du nord-ouest
+const HAMLET := Vector3(-485, 0, -640)          # le hameau de maisons-buttes
+# Ajoutés après coup : la forêt les évite sans que le reste du monde change (sauvegardes)
+const LATE_CLEAR: Array = [[Vector3(-470, 0, -1058.2), 13.0], [Vector3(-485, 0, -640), 42.0]]
 
 var rng := RandomNumberGenerator.new()
 var cache: Dictionary = {}
@@ -58,6 +63,7 @@ var chests: Array[Dictionary] = []        # {"pos", "model"} : coffres à ouvrir
 var places: Array[Dictionary] = []        # {"name", "type", "pos"} : tous les lieux à découvrir
 var clearings: Array = []                 # [centre, rayon] : là où la forêt ne pousse pas
 var trails: Array = []                    # [a, b] : sentiers gardés dégagés
+var hidden_cabin: Node3D                  # chalet caché (scripts/chalet.gd)
 var cabin_count: int = 0
 var landmark_count: int = 0
 var lake_count: int = 0
@@ -93,6 +99,8 @@ func build() -> void:
 	_early_survivors()
 	_undergrowth()
 	Hopital.new().build(self)
+	_hidden_cabin()
+	_hamlet()
 
 
 # ---------------------------------------------------------------- briques de construction
@@ -1077,6 +1085,50 @@ func _grass_ok(p: Vector3) -> bool:
 	return true
 
 
+func _hidden_cabin() -> void:
+	# "secret" : la carte au laser ne le montre pas tant qu'on ne l'a pas trouvé
+	hidden_cabin = Chalet.new()
+	hidden_cabin.position = HIDDEN_CABIN
+	add_child(hidden_cabin)
+	places.append({"name": "Chalet caché des montagnes", "type": "repere", "pos": HIDDEN_CABIN, "secret": true})
+
+
+func _hamlet() -> void:
+	# Sept maisons bâties dans des buttes de gazon, autour d'un puits (plan et modèles de l'autre Claude)
+	places.append({"name": "Les Buttes-Vertes", "type": "repere", "pos": HAMLET})
+	var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/batiments/hameau_buttes.json"))
+	var house := load("res://assets/batiments/maison_butte.glb") as PackedScene
+	for m in plan["maisons"]:
+		var g := group(HAMLET + Chalet._vec(m["position"]), deg_to_rad(float(m["rotation_y_degres"])))
+		var big := float(m["grosseur"])
+		var model := house.instantiate() as Node3D
+		model.scale = Vector3.ONE * big
+		g.add_child(model)
+		_solid_boxes(g, plan["maison"]["collisions"], big)
+		var lantern := OmniLight3D.new()
+		lantern.position = Chalet._vec(plan["maison"]["reperes"]["lumiere_porte"]) * big + Vector3(0, 0, 0.4)
+		lantern.light_color = Color(1.0, 0.75, 0.4)
+		lantern.omni_range = 6.0
+		lantern.distance_fade_enabled = true
+		lantern.distance_fade_begin = 70.0
+		g.add_child(lantern)
+	var well := group(HAMLET, 0.0)
+	well.add_child((load("res://assets/batiments/puits_hameau.glb") as PackedScene).instantiate())
+	_solid_boxes(well, plan["puits"]["collisions"], 1.0)
+
+
+func _solid_boxes(g: Node3D, list: Array, big: float) -> void:
+	var body := StaticBody3D.new()
+	g.add_child(body)
+	for c in list:
+		var shape := BoxShape3D.new()
+		shape.size = Chalet._vec(c["taille"]) * big
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		cs.position = Chalet._vec(c["centre"]) * big
+		body.add_child(cs)
+
+
 func _undergrowth() -> void:
 	# Herbe haute et roches autour des chalets (modèles de l'autre Claude)
 	var own := RandomNumberGenerator.new()   # à part, pour ne pas changer le reste du monde
@@ -1112,6 +1164,12 @@ func _forest() -> void:
 		if not _is_clear(p):
 			continue
 		var s := rng.randf_range(0.7, 1.6)
+		var kept := true
+		for late in LATE_CLEAR:
+			if (late[0] as Vector3).distance_to(p) < float(late[1]):
+				kept = false
+		if not kept:
+			continue
 		spots.append(Transform3D(Basis.from_scale(Vector3(s, s, s)), p))
 		if p.x > MIN_X and p.x < MAX_X and p.z > MIN_Z and p.z < MAX_Z:
 			var cs := CollisionShape3D.new()

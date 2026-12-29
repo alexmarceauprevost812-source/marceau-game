@@ -9,6 +9,9 @@ extends Node3D
 const PlayerScript := preload("res://scripts/player.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const BookModel := preload("res://assets/magie/livre_magie_fps.glb")
+const DomeModel := preload("res://assets/magie/bouclier_camp.glb")
+const SpellVoice := preload("res://assets/magie/incantation_bouclier.wav")
 const CampBase := preload("res://scripts/camp_base.gd")
 const AUTO_CAMP := 14.0 / 12.0    # 20 h : le camp de survie se fait tout seul
 const WeaponModels := preload("res://scripts/weapon_models.gd")
@@ -734,6 +737,19 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("interact"):
 			lie_down(bed)
 		return
+	# Le chalet caché : sa porte et sa bibliothèque
+	var cabin := world.get("hidden_cabin") as Node3D
+	var opening := String(cabin.call("what_near", player.global_position))
+	if opening != "":
+		if opening == "cachette":
+			hud.call("set_hint", "E : tirer le livre qui dépasse")
+		else:
+			hud.call("set_hint", "E : fermer la porte" if bool(cabin.get("door_open")) else "E : ouvrir la porte")
+		if Input.is_action_just_pressed("interact"):
+			cabin.call("use", opening)
+			if opening == "cachette":
+				hud.call("show_message", "Une pièce secrète ! Elle cache des outils spéciaux pour les armes.")
+		return
 	# Cherche l'arme à ramasser la plus proche
 	var nearest := -1
 	var best := 2.6
@@ -839,7 +855,7 @@ func _take_pickup(i: int) -> void:
 		if mod.begins_with("piece_"):
 			hud.call("show_message", "%s : à monter ce soir à l'atelier,\nou au magasin d'un village repris (T)." % pick["label"])
 		elif mod.begins_with("plaque"):
-			hud.call("show_message", "Plaque d'armure ramassée (%d en réserve). X pour la mettre." % int(player.get("plates")))
+			hud.call("show_message", "Plaque d'armure ramassée (%d en réserve). V pour la mettre." % int(player.get("plates")))
 		elif mod == "chargeur_vide":
 			hud.call("show_message", "Chargeur vide ramassé : tu le rempliras ce soir.")
 		elif _is_item(mod):
@@ -966,6 +982,10 @@ func _warm_up() -> void:
 	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun]:
 		stage.add_child((scene as PackedScene).instantiate())
 	stage.add_child(CampBase.new())
+	for scene in [BookModel, DomeModel]:
+		var magic := (scene as PackedScene).instantiate()
+		stage.add_child(magic)
+		(magic.get_node("AnimationPlayer") as AnimationPlayer).play("incantation" if scene == BookModel else "tenir")
 	# Éclairs, traces de balles, sang et lueurs : sans ombrage, avec ou sans transparence
 	for see_through in [false, true]:
 		for lit in [false, true]:
@@ -1863,44 +1883,44 @@ func open_book() -> void:
 		(e as Node).set("blind", true)
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		(v as Node).set("blind", true)
-	hud.call("show_message", "Tu ouvres le livre : un bouclier vous rend invisibles.")
+	hud.call("show_message", "« Lumière des anciens, garde notre camp jusqu'au lever du soleil ! »")
 	var cam: Camera3D = player.get("camera")
 	var holder: Node3D = player.get("holder")
 	holder.visible = false   # l'arme est rangée pendant le repos
 
-	# Le livre ouvert, devant soi
-	var book := Node3D.new()
+	# Le livre de magie en main, l'incantation, puis le bouclier (modèles et voix de l'autre Claude)
+	var book := BookModel.instantiate() as Node3D
 	cam.add_child(book)
-	book.position = Vector3(0, -0.2, -0.5)
-	book.rotation.x = 0.9
-	var cover := _mat(Color(0.35, 0.1, 0.1), 0.7, 0.0, 0.5)
-	var pages := _mat(Color(0.95, 0.9, 0.75), 0.9, 0.0, 0.5)
-	for side in [-1.0, 1.0]:
-		_child_box(book, Vector3(0.085 * side, 0, 0), Vector3(0.17, 0.012, 0.22), cover)
-		_child_box(book, Vector3(0.082 * side, 0.01, 0), Vector3(0.15, 0.012, 0.2), pages)
-
-	# Le bouclier : un dôme qui grandit autour du groupe
-	var dome_mat := StandardMaterial3D.new()
-	dome_mat.albedo_color = Color(0.3, 0.6, 1.0, 0.07)
-	dome_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dome_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dome_mat.emission_enabled = true
-	dome_mat.emission = Color(0.3, 0.6, 1.0)
-	dome_mat.emission_energy_multiplier = 0.5
-	dome_mat.disable_fog = true
-	var dome_mesh := SphereMesh.new()
-	dome_mesh.radius = 7.0
-	dome_mesh.height = 14.0
-	dome_mesh.material = dome_mat
-	var dome := MeshInstance3D.new()
-	dome.mesh = dome_mesh
-	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var book_anim := book.get_node("AnimationPlayer") as AnimationPlayer
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.75, 0.35)
+	glow.light_energy = 0.0
+	glow.omni_range = 1.2
+	glow.position = Vector3(-0.1, -0.12, -0.36)
+	book.add_child(glow)
+	var dome := DomeModel.instantiate() as Node3D
 	add_child(dome)
-	dome.global_position = player.global_position - Vector3(0, 0.9, 0)
-	dome.scale = Vector3.ONE * 0.02
-	var grow := create_tween()
-	grow.tween_property(dome, "scale", Vector3.ONE, 1.6).set_trans(Tween.TRANS_SINE)
-	await get_tree().create_timer(1.9).timeout
+	# Deux mètres devant : la colonne de lumière monte devant nous
+	var ahead := -player.global_transform.basis.z
+	dome.global_position = Vector3(player.global_position.x + ahead.x * 2.0, 0.03, player.global_position.z + ahead.z * 2.0)
+	dome.scale = Vector3.ONE * 9.0
+	var dome_anim := dome.get_node("AnimationPlayer") as AnimationPlayer
+	var level_out := create_tween()
+	level_out.tween_property(cam, "rotation:x", 0.0, 0.8)
+	book_anim.play("sortir_livre")
+	await get_tree().create_timer(1.2).timeout
+	book_anim.play("incantation")
+	book_anim.queue("tenir_livre")
+	var voice := AudioStreamPlayer.new()
+	voice.stream = SpellVoice
+	add_child(voice)
+	voice.play()
+	voice.finished.connect(voice.queue_free)
+	create_tween().tween_property(glow, "light_energy", 1.6, 2.5)
+	await get_tree().create_timer(2.9).timeout
+	dome_anim.play("ouvrir")
+	dome_anim.queue("tenir")
+	await get_tree().create_timer(2.6).timeout
 
 	# Sauvegarde : la partie reprendra au matin du jour suivant
 	xp += 100   # une journée de plus de survie
@@ -1908,7 +1928,6 @@ func open_book() -> void:
 	save_game(day + 1)
 
 	# On lève les yeux vers la lune
-	book.queue_free()
 	var to_moon := (MOON_POS - cam.global_position).normalized()
 	var yaw_from: float = player.rotation.y
 	var yaw_to := atan2(-to_moon.x, -to_moon.z)
@@ -1942,9 +1961,13 @@ func open_book() -> void:
 	player.call("rest")
 	var back := create_tween()
 	back.tween_property(cam, "rotation:x", 0.0, 0.8)
-	back.parallel().tween_property(dome, "scale", Vector3.ONE * 0.02, 0.8)
-	back.tween_callback(dome.queue_free)
-	await get_tree().create_timer(0.9).timeout
+	# Le soleil se lève : le bouclier se referme, le livre est rangé
+	dome_anim.play("fermer")
+	get_tree().create_timer(2.0).timeout.connect(dome.queue_free)
+	book_anim.play("ranger_livre")
+	create_tween().tween_property(glow, "light_energy", 0.0, 0.8)
+	await get_tree().create_timer(1.0).timeout
+	book.queue_free()
 	for e in get_tree().get_nodes_in_group("enemies"):
 		(e as Node).set("blind", false)
 	sheltered = false   # recalculé tout de suite si on est dans le camp de base

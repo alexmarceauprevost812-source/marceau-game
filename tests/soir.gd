@@ -81,6 +81,7 @@ func _initialize() -> void:
 	await _wait(10)
 	var cam: Camera3D = player.get("camera")
 	main.call("open_book")
+	await create_timer(6.0).timeout      # le livre, l'incantation et le bouclier
 
 	_check("1 : le journal s'ouvre", await _until_step(0) and soir.visible)
 	var journal: Control = soir.get("journal")

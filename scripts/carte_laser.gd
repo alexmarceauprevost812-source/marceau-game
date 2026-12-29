@@ -216,6 +216,8 @@ func _draw_map() -> void:
 				color = Color(0.35, 0.65, 1.0)
 			camp_number += 1
 		if not discovered.has(i):
+			if places[i].has("secret"):
+				continue      # un lieu caché : à trouver soi-même
 			color.a = 0.55
 		if kind == "village" or kind == "camp54":
 			drawing.draw_rect(Rect2(at - Vector2(34, 34), Vector2(68, 68)), color, false, 4.0)

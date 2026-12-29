@@ -10,6 +10,7 @@ const FireballScript := preload("res://scripts/fireball.gd")
 
 const WALK_SPEED := 5.5
 const SPRINT_SPEED := 8.5
+const MoveModel := preload("res://assets/armes/mouvement_fps.glb")
 const FAST_SPEED := 11.5         # sprint : deux appuis rapides sur Maj
 const DOUBLE_TAP := 0.35         # temps maximum entre les deux appuis
 const AIM_FOV := 52.0            # viser sans lunette
@@ -70,7 +71,7 @@ var reload_left: float = 0.0
 var cycle_left: float = 0.0      # animation de la culasse (arme à verrou)
 var kick: float = 0.0            # recul visuel de l'arme
 var recoil_recover: float = 0.0  # part du recul de la caméra qui redescend toute seule
-var bob_time: float = 0.0
+var move_anim: AnimationPlayer       # repos, course, course_visee, sprint, sprint_poing
 var since_hit: float = 0.0
 var dead: bool = false
 var cry_count: int = 0
@@ -140,7 +141,12 @@ func _ready() -> void:
 
 	holder = Node3D.new()
 	holder.position = HOLD_POS
-	camera.add_child(holder)
+	# Course et sprint : tout ce qui est sous « mouvement » bouge avec les pas (modèle de l'autre Claude)
+	var steps := MoveModel.instantiate()
+	camera.add_child(steps)
+	move_anim = steps.get_node("AnimationPlayer") as AnimationPlayer
+	steps.get_node("mouvement").add_child(holder)
+	move_anim.play("repos")
 
 	# Lueur et flamme au bout du canon
 	flash_light = OmniLight3D.new()
@@ -1025,6 +1031,7 @@ func _update_aim(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	_update_aim(delta)
 	if dead or frozen:
+		_move_clip("repos", 1.0)
 		return
 
 	# Déplacement
@@ -1068,11 +1075,17 @@ func _physics_process(delta: float) -> void:
 	if dir != Vector3.ZERO:
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
-		bob_time += delta * speed
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, speed)
 		velocity.z = move_toward(velocity.z, 0.0, speed)
 	move_and_slide()
+	var clip := "repos"
+	if dir != Vector3.ZERO and is_on_floor():
+		clip = "course_visee" if aim > 0.3 or scoped else "course"
+		# On relève l'arme pour tirer, recharger ou mettre une plaque
+		if fast and since_shot > 0.5 and reload_left <= 0.0 and plate_time < 0.0 and cast_time < 0.0:
+			clip = "sprint_poing" if weapons[current]["hold"] == HANDGUN_HOLD else "sprint"
+	_move_clip(clip, clampf(speed / (SPRINT_SPEED if clip.begins_with("sprint") else WALK_SPEED), 0.5, 1.4))
 
 	# Régénération lente de la vie après 5 secondes sans dégât
 	since_hit += delta
@@ -1088,6 +1101,12 @@ func _physics_process(delta: float) -> void:
 	_update_cast(delta)
 	_update_plate(delta)
 	_update_weapon(delta)
+
+
+func _move_clip(clip: String, pace: float) -> void:
+	move_anim.speed_scale = pace if clip != "repos" else 1.0
+	if move_anim.current_animation != clip:
+		move_anim.play(clip, 0.12 if since_shot < 0.5 else 0.25)
 
 
 func _update_weapon(delta: float) -> void:
@@ -1171,8 +1190,8 @@ func _animate_weapon(w: Dictionary, delta: float) -> void:
 		flash_time -= delta
 		flash_mesh.visible = flash_time > 0.0
 
-	# Position et inclinaison de l'arme : balancement de la marche + recul
-	var pos := HOLD_POS + (w["hold"] as Vector3) + Vector3(cos(bob_time * 1.2) * 0.004, sin(bob_time * 2.4) * 0.005, kick)
+	# Position et inclinaison de l'arme : le recul (les pas : voir _move_clip)
+	var pos := HOLD_POS + (w["hold"] as Vector3) + Vector3(0, 0, kick)
 	var rot := Vector3(kick * 1.8, 0, 0)
 
 	# Rechargement : l'arme bascule, le chargeur disparaît puis revient
@@ -1199,13 +1218,9 @@ func _animate_weapon(w: Dictionary, delta: float) -> void:
 	if aim > 0.0:
 		var k := smoothstep(0.0, 1.0, aim)
 		var eye := Vector3(0, -_sight_height(w), HOLD_POS.z + (w["hold"] as Vector3).z + float(w.get("aim_z", 0.0)))
-		eye += Vector3(cos(bob_time * 1.2) * 0.0008, sin(bob_time * 2.4) * 0.001, kick * 0.6)
+		eye.z += kick * 0.6
 		pos = pos.lerp(eye, k)
 		rot = rot.lerp(Vector3(kick * 0.25, 0, 0), k)
-	elif fast:
-		# En sprint, l'arme se couche devant soi
-		pos += Vector3(-0.03, -0.05, 0.03)
-		rot += Vector3(-0.25, 0.35, 0.15)
 
 	# Pendant un sort, l'arme est rangée vers le bas
 	pos.y -= 0.5 * cast_lower
