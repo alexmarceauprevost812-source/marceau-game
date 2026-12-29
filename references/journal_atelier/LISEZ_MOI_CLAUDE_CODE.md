@@ -6,7 +6,8 @@ Demandé par Alex le 29 décembre 2026. Ça remplace le résumé affiché sous l
 1. Le soir, au camp de survie : bouclier d'invisibilité et sauvegarde (déjà fait).
 2. **Le journal** : le rapport de la journée s'écrit à la main dans un journal, lettre par lettre.
 3. **L'atelier des armes** : on tombe ensuite dans l'atelier. C'est là qu'on modifie ses armes comme on veut, avec les pièces trouvées pendant la journée, dans les coffres et dans l'inventaire des soldats. Chaque arme se démonte en morceaux.
-4. On sort de l'atelier : le matin se lève.
+4. **La carte** : après l'atelier, on déplie la carte du pays pour voir dans quelle direction on va le lendemain.
+5. On part : le matin se lève.
 
 ## Fichiers
 | Fichier | Sert à |
@@ -14,8 +15,9 @@ Demandé par Alex le 29 décembre 2026. Ça remplace le résumé affiché sous l
 | `journal_fond.png` | Fond du journal, 1344 × 768 (journal ouvert, pages vides, lanterne). |
 | `Caveat-700.ttf`, `Caveat-400.ttf` | Écriture à la main, avec les accents français. Licence libre OFL (`Caveat-LICENCE-OFL.txt`, à garder avec la police). |
 | `atelier_fond.png` | Fond de l'atelier, 1344 × 768 (établi vu de haut, tapis vert vide au centre). |
+| `carte_fond.png` | Fond de la carte, 1344 × 768 (parchemin déroulé, boussole dans le coin). |
 | `pieces_noms.json` | Nom à afficher pour chaque noeud d'arme. |
-| `journal_exemple.jpg`, `atelier_exemple.jpg` | Maquettes : à quoi ça doit ressembler. |
+| `journal_exemple.jpg`, `atelier_exemple.jpg`, `carte_exemple.jpg` | Maquettes : à quoi ça doit ressembler. |
 
 ## Le journal
 - Image en plein écran (TextureRect, mode « couvrir »). Mesures sur l'image de 1344 × 768 :
@@ -43,6 +45,18 @@ create_tween().tween_property(label, "visible_ratio", 1.0, label.text.length() /
 - Pour choisir une pièce : surligner son noeud (`material_overlay` orange, par exemple) et afficher son nom avec `pieces_noms.json`.
 - On peut monter seulement ce qu'on a trouvé. Les pièces de la journée sont montrées à part, en bas de l'écran.
 - C'est le même travail que `etabli.gd` (niveaux gris, bleu, rouge, or, avantages en vert, désavantages en rouge) : l'atelier du soir peut réutiliser cet écran avec le nouveau fond. S'y ajoutent les chargeurs, les accessoires, les pièces d'élite, les peintures et les plaques d'armure.
+
+## La carte du soir
+- Fond `carte_fond.png`. Le pays se dessine sur le papier avec la même formule que `map_view.gd`, à l'échelle de 0,555 pixel par mètre, coin nord-ouest du pays à (262, 66) sur l'image de 1344 × 768 :
+  `Vector2(262, 66) + Vector2(p.x + 560, p.z + 1100) * 0.555`
+- Marge de droite pour les notes : à partir de x = 910, jusqu'à y = 520 (la boussole est dessous).
+- Dessin à l'encre, à la main : routes en tirets bruns, rivière bleue, police Caveat pour les noms.
+  - village repris : drapeau bleu ; village ennemi : drapeau rouge ; lieu pas encore découvert : « ? » pâle ;
+  - « toi » : point noir à l'endroit du camp du soir.
+- **La direction de demain** : une flèche orange part de « toi » vers la destination, qui est encerclée. Dans la marge : son nom, la distance et le point cardinal (« 310 m vers le nord »).
+- Proposition par défaut : le village ennemi découvert le plus proche. Gauche et droite changent de destination, Entrée fait partir.
+- Le lendemain, la boussole en haut de l'écran montre la direction et la distance de cette destination, en plus du Camp 54.
+- La même image peut servir de fond à la carte de la touche M, pour que les deux se ressemblent.
 
 ## À décider par Alex
 - Est-ce que l'établi des chalets reste, ou est-ce que tout se fait à l'atelier du soir ?

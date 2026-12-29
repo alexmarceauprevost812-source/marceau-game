@@ -44,6 +44,7 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 - Le rapport de la journée s'écrit dans un **journal**, à la main.
 - Ensuite on tombe dans **l'atelier des armes**. C'est là qu'on modifie ses armes comme on veut, avec les pièces trouvées pendant la journée dans les coffres et dans l'inventaire des soldats.
 - Chaque arme se démonte en morceaux.
+- Après l'atelier, on regarde **la carte** pour voir dans quelle direction on va le lendemain.
 
 ## L'armure
 
