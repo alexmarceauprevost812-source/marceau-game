@@ -3,6 +3,7 @@ extends SceneTree
 
 func _initialize() -> void:
 	root.set_meta("test_mode", true)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)   # sinon la mesure bloque à 60
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	for i in range(60):

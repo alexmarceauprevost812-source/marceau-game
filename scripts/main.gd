@@ -15,6 +15,7 @@ const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const MapScript := preload("res://scripts/map_view.gd")
 const EtabliScript := preload("res://scripts/etabli.gd")
+const Decor := preload("res://scripts/decor.gd")
 const SoirScript := preload("res://scripts/soir.gd")
 const MagasinScript := preload("res://scripts/magasin.gd")
 const MAX_ENEMIES := 6
@@ -129,6 +130,7 @@ func _ready() -> void:
 	world = WorldScript.new()
 	add_child(world)
 	world.call("build")
+	Decor.maquiller(world)
 	for i in range((world.get("survivor_sites") as Array).size()):
 		site_state.append(0)
 		site_wait.append(0.0)
@@ -279,10 +281,13 @@ func _build_environment() -> void:
 	sun.directional_shadow_max_distance = 160.0
 	add_child(sun)
 
+	Decor.ciel(env, sky_mat, sun)
+
 	# La lune : une lumière bleutée et un disque dans le ciel, visibles la nuit
 	moon_light = DirectionalLight3D.new()
 	moon_light.light_color = Color(0.6, 0.7, 1.0)
 	moon_light.light_energy = 0.0
+	moon_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY   # éteinte le jour, elle ferait une tache noire dans le ciel
 	add_child(moon_light)
 	moon_light.look_at_from_position(MOON_POS, Vector3.ZERO, Vector3.UP)
 	var moon_mat := StandardMaterial3D.new()
@@ -1544,7 +1549,7 @@ func _update_day(delta: float) -> void:
 	# Le soleil descend et faiblit, la lune se lève
 	sun.rotation_degrees.x = lerpf(-55.0, -6.0, t * t)
 	sun.light_energy = lerpf(1.3, 0.0, night)
-	sun.light_color = Color(1, 1, 1).lerp(Color(1.0, 0.55, 0.3), sin(night * PI))
+	sun.light_color = Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.55, 0.3), sin(night * PI))
 	moon_light.light_energy = 0.45 * night
 	moon.visible = night > 0.5
 	# Le ciel ne change que par petits paliers (c'est coûteux à recalculer)
@@ -1555,6 +1560,7 @@ func _update_day(delta: float) -> void:
 		var horizon := Color(0.7, 0.76, 0.82).lerp(Color(0.95, 0.5, 0.3), dusk * 0.8).lerp(Color(0.05, 0.07, 0.14), night * night)
 		sky_mat.sky_top_color = Color(0.22, 0.42, 0.72).lerp(Color(0.015, 0.025, 0.07), night)
 		sky_mat.sky_horizon_color = horizon
+		Decor.nuit(sky_mat, night)
 		sky_mat.ground_horizon_color = horizon
 		env.fog_light_color = horizon
 		env.ambient_light_energy = lerpf(1.0, 2.2, night)

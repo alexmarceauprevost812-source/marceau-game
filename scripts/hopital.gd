@@ -26,6 +26,8 @@ func build(world: Node3D) -> void:
 	green = _mat(Color(0.13, 0.17, 0.12), 0.95)
 	white = _mat(Color(0.9, 0.91, 0.9), 0.9)
 	steel = _mat(Color(0.62, 0.64, 0.66), 0.4, 0.6)
+	for cloth in [green, white, steel]:
+		(cloth as Material).set_meta("uni", true)   # toile et métal : le décor ne doit pas y mettre de planches
 	red = _mat(Color(0.82, 0.06, 0.06), 0.7)
 	# Dalle grise sous tout l'hôpital
 	_box(w, AT + Vector3(0, 0.02, 0), Vector3(22.0, 0.04, HALL_L + 3.0), _mat(Color(0.45, 0.45, 0.44), 0.95), false)

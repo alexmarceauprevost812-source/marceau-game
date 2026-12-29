@@ -1,4 +1,5 @@
 extends Node3D
+const Decor := preload("res://scripts/decor.gd")
 const Hopital := preload("res://scripts/hopital.gd")
 # Le monde ouvert de 2027 : huit petits villages du Québec, des routes qui font des boucles,
 # une rivière et ses ponts, et une grande forêt de sapins remplie de choses à découvrir :
@@ -88,10 +89,17 @@ func build() -> void:
 	_poles()
 	_mountains()
 	_early_survivors()
+	_undergrowth()
 	Hopital.new().build(self)
 
 
 # ---------------------------------------------------------------- briques de construction
+
+func plain(m: StandardMaterial3D) -> StandardMaterial3D:
+	# Ce matériau garde sa couleur unie : le décor (decor.gd) n'y met pas de texture
+	m.set_meta("uni", true)
+	return m
+
 
 func mat(color: Color, rough: float = 0.9, metal: float = 0.0, emit: float = 0.0) -> StandardMaterial3D:
 	var key := "%s|%.2f|%.2f|%.2f" % [color.to_html(), rough, metal, emit]
@@ -246,6 +254,7 @@ func village_freed(index: int) -> void:
 	bm.material = mat(Color(0.15, 0.35, 0.9), 0.7, 0.0, 1.2)
 	village_flags[index].mesh = bm
 	_shop_stand(VILLAGES[index]["center"] + Vector3(10.0, 0, -5.6))
+	Decor.maquiller(self)   # l'armurerie vient d'être construite : on l'habille aussi
 
 
 func _shop_stand(pos: Vector3) -> void:
@@ -255,6 +264,9 @@ func _shop_stand(pos: Vector3) -> void:
 	var pine := [mat(Color(0.62, 0.43, 0.25), 0.8), mat(Color(0.57, 0.39, 0.22), 0.8), mat(Color(0.66, 0.47, 0.28), 0.8)]
 	var groove := mat(Color(0.2, 0.13, 0.07), 0.95)
 	var beam := mat(Color(0.48, 0.31, 0.17), 0.85)
+	for wood in [pine[0], pine[1], pine[2], beam]:
+		if (wood as StandardMaterial3D).albedo_texture == null:
+			Decor.habiller(wood, "bois_planches")
 	var back := -1.9
 	# Les murs : fond sombre et planches espacées, comme un vrai présentoir à rainures
 	box(g, Vector3(0, 1.45, back - 0.06), Vector3(5.0, 2.9, 0.06), groove)
@@ -295,7 +307,7 @@ func _shop_stand(pos: Vector3) -> void:
 	lamp.omni_range = 4.5
 	g.add_child(lamp)
 	# Sur le comptoir : caisse de munitions et cannes de peinture
-	box(g, Vector3(0.35, 1.17, 0.5), Vector3(0.5, 0.22, 0.35), mat(Color(0.2, 0.3, 0.16), 0.8), false)
+	box(g, Vector3(0.35, 1.17, 0.5), Vector3(0.5, 0.22, 0.35), plain(mat(Color(0.2, 0.3, 0.16), 0.8)), false)
 	var paints := [Color(0.72, 0.6, 0.4), Color(0.9, 0.7, 0.15), Color(0.2, 1.0, 0.4), Color(0.95, 0.45, 0.1)]
 	for k in range(4):
 		cyl(g, Vector3(-1.9 + k * 0.16, 1.17, 0.5), 0.05, 0.22, mat(paints[k], 0.5), false)
@@ -317,7 +329,7 @@ func _gun_case(g: Node3D, at: Vector3) -> void:
 	var frame := mat(Color(0.6, 0.62, 0.64), 0.4, 0.6)
 	var length := 1.7
 	var high := 2.6
-	box(g, at + Vector3(-0.17, high * 0.5, 0), Vector3(0.03, high, length), mat(Color(0.82, 0.86, 0.9), 0.7))
+	box(g, at + Vector3(-0.17, high * 0.5, 0), Vector3(0.03, high, length), plain(mat(Color(0.82, 0.86, 0.9), 0.7)))
 	box(g, at + Vector3(0, 0.12, 0), Vector3(0.36, 0.24, length), frame)
 	box(g, at + Vector3(0, high, 0), Vector3(0.36, 0.06, length), frame, false)
 	for sz in [-0.5, 0.0, 0.5]:
@@ -497,7 +509,7 @@ func _strip(a: Vector3, b: Vector3, width: float, m: Material, y: float) -> void
 
 func _roads() -> void:
 	var asphalt := mat(Color(0.13, 0.13, 0.14), 0.95)
-	var yellow := mat(Color(0.85, 0.7, 0.1), 0.8)
+	var yellow := plain(mat(Color(0.85, 0.7, 0.1), 0.8))
 	var white := mat(Color(0.8, 0.8, 0.8), 0.8)
 	for road in ROADS:
 		var pts: Array = road
@@ -1044,6 +1056,44 @@ func _is_clear(p: Vector3) -> bool:
 	return true
 
 
+func _grass_ok(p: Vector3) -> bool:
+	# Vrai si l'herbe haute peut pousser ici : ni route, ni sentier, ni dans un chalet
+	if road_distance(p) < 7.0:
+		return false
+	for tr in trails:
+		if _segment_distance(p, tr[0], tr[1]) < 1.8:
+			return false
+	for cabin in CABINS:
+		if (cabin["pos"] as Vector3).distance_to(p) < 7.5:
+			return false
+	return true
+
+
+func _undergrowth() -> void:
+	# Herbe haute et roches autour des chalets (modèles de l'autre Claude)
+	var own := RandomNumberGenerator.new()   # à part, pour ne pas changer le reste du monde
+	own.seed = 540
+	for i in range(CABINS.size()):
+		var center: Vector3 = CABINS[i]["pos"]
+		Decor.touffes(self, center, 26.0, 700, i + 1, _grass_ok)
+		for k in range(4):
+			var a := own.randf() * TAU
+			var p := center + Vector3(cos(a), 0, sin(a)) * own.randf_range(11.0, 20.0)
+			var mesh: Mesh = Decor.forme(["roche_a", "roche_b", "roche_c"][k % 3])
+			if mesh == null or not _grass_ok(p):
+				continue
+			var rock := MeshInstance3D.new()
+			rock.mesh = mesh
+			rock.position = p
+			rock.rotation.y = own.randf() * TAU
+			add_child(rock)
+			var body := StaticBody3D.new()
+			var cs := CollisionShape3D.new()
+			cs.shape = mesh.create_convex_shape()
+			body.add_child(cs)
+			rock.add_child(body)
+
+
 func _forest() -> void:
 	# Des centaines de sapins, dessinés d'un seul coup pour rester fluide
 	var spots: Array[Transform3D] = []
@@ -1063,36 +1113,7 @@ func _forest() -> void:
 			cs.shape = shape
 			cs.position = p + Vector3(0, 2.0, 0)
 			trunks.add_child(cs)
-	var needles := mat(Color(0.08, 0.2, 0.1), 1.0)
-	var parts := [[2.2, 4.0, 3.2], [1.6, 3.4, 5.2], [1.0, 2.8, 7.0]]
-	for part in parts:
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = part[0]
-		cone.height = part[1]
-		cone.radial_segments = 8
-		cone.material = needles
-		_multi(cone, spots, float(part[2]))
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.2
-	trunk.bottom_radius = 0.28
-	trunk.height = 2.4
-	trunk.radial_segments = 6
-	trunk.material = mat(Color(0.25, 0.17, 0.1), 1.0)
-	_multi(trunk, spots, 1.2)
-
-
-func _multi(mesh: Mesh, spots: Array[Transform3D], height: float) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
-	for i in range(spots.size()):
-		var t := spots[i]
-		mm.set_instance_transform(i, Transform3D(t.basis, t.origin + Vector3(0, height * t.basis.x.x, 0)))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
+	Decor.sapins(self, spots)
 
 
 func _poles() -> void:
