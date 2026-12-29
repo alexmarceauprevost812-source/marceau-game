@@ -39,6 +39,11 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 - À ce moment-là, on peut **modifier nos armes**.
 - **Pour les démos, au début : une journée = 10 minutes.** Quand le jeu sera bâti, on repassera à 2 heures.
 
+## L'armure
+
+- Le blindage a **3 couches**. On ramasse des plaques d'armure et on les ajoute au fur et à mesure, quand on en a besoin.
+- On peut garder **5 plaques au maximum** dans l'équipement.
+
 ## Reprendre le pays
 
 - La carte est grande ouverte.

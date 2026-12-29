@@ -1,0 +1,12 @@
+{
+  "_note": "Systeme d'armure demande par Alex le 29 decembre 2026. Les chiffres marques 'a ajuster' sont des points de depart choisis par Claude.",
+  "couches_max": 3,
+  "plaques_en_reserve_max": 5,
+  "points_par_plaque": 50,
+  "points_par_plaque_note": "a ajuster. 3 plaques = 150 points d'armure, a comparer avec la sante du joueur.",
+  "ordre_des_degats": "l'armure encaisse d'abord, la sante seulement quand l'armure est a zero",
+  "temps_de_pose_secondes": 1.5,
+  "pose": "une plaque a la fois, quand le joueur le demande ; on peut enchainer jusqu'a 3 couches ; impossible de tirer pendant la pose",
+  "ou_les_trouver": ["sur les soldats elimines", "dans les coffres", "au magasin des bases"],
+  "au_debut": {"couches": 0, "reserve": 0, "note": "a ajuster"}
+}

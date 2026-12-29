@@ -50,6 +50,11 @@ Nous, on est ceux qui restent. Notre but : **retrouver les habitants qui ne sont
 - Trois sortes de chargeurs : court (20), normal (30), tambour (50). Les chargeurs vides se gardent et se remplissent le soir.
 - On peinture ses armes avec une canne de peinture et une branche de sapin.
 
+## L'armure
+
+- Un blindage en 3 couches : on ramasse des plaques d'armure et on les pose quand on en a besoin.
+- 5 plaques au maximum dans l'équipement.
+
 ## Le dépôt
 
 | Branche | Contenu |
