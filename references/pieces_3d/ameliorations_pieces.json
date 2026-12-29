@@ -1,0 +1,53 @@
+{
+  "_note": "Systeme de niveaux des pieces demande par Alex. Les pourcentages sont par rapport au niveau 1 (piece d'origine). Chiffres de depart a ajuster en jouant.",
+  "niveaux": {
+    "1": {"nom": "gris",  "couleur": "#8A8D91", "metallic": 1.0, "roughness": 0.45, "emission": 0.0},
+    "2": {"nom": "bleu",  "couleur": "#1E6BFF", "metallic": 1.0, "roughness": 0.30, "emission": 0.15},
+    "3": {"nom": "rouge", "couleur": "#D9201A", "metallic": 1.0, "roughness": 0.30, "emission": 0.15},
+    "4": {"nom": "or",    "couleur": "#D9A21B", "metallic": 1.0, "roughness": 0.22, "emission": 0.25}
+  },
+  "pieces": {
+    "ressort": {
+      "noeud": "ressort",
+      "description": "Ressort plus raide : tire plus fort et plus loin, mais plus lentement.",
+      "avantages":    {"degats_pct": [0, 8, 16, 25], "portee_pct": [0, 10, 20, 30], "recul_vers_le_haut_pct": [0, -10, -20, -30]},
+      "desavantages": {"cadence_pct": [0, -8, -15, -22]}
+    },
+    "culasse": {
+      "noeud": "culasse",
+      "description": "Culasse allegee : tire plus vite, mais l'arme saute plus.",
+      "avantages":    {"cadence_pct": [0, 8, 15, 22]},
+      "desavantages": {"recul_vers_le_haut_pct": [0, 6, 12, 18]}
+    },
+    "canon": {
+      "noeud": "canon",
+      "description": "Canon de meilleure qualite : plus precis et plus loin, mais plus lourd a pointer.",
+      "avantages":    {"precision_pct": [0, 10, 20, 30], "portee_pct": [0, 8, 15, 25]},
+      "desavantages": {"vitesse_de_visee_pct": [0, -5, -10, -15]}
+    },
+    "detente": {
+      "noeud": "detente",
+      "description": "Detente plus fine : premier tir plus precis, mais la rafale s'ecarte un peu plus.",
+      "avantages":    {"precision_premier_tir_pct": [0, 10, 20, 30]},
+      "desavantages": {"dispersion_en_rafale_pct": [0, 4, 8, 12]}
+    },
+    "crosse": {
+      "noeud": "crosse",
+      "description": "Crosse plus solide : moins de recul, mais on marche moins vite en visant.",
+      "avantages":    {"recul_pct": [0, -8, -16, -24]},
+      "desavantages": {"vitesse_de_marche_en_visant_pct": [0, -4, -8, -12]}
+    },
+    "chargeur": {
+      "noeud": "chargeur",
+      "description": "Chargeur plus gros : plus de balles, mais plus long a recharger.",
+      "avantages":    {"balles": [32, 36, 40, 48]},
+      "desavantages": {"temps_de_recharge_pct": [0, 5, 10, 15]}
+    }
+  },
+  "ou_les_trouver_suggestion": {
+    "1": "sur l'arme de depart",
+    "2": "sur les soldats ordinaires",
+    "3": "sur les soldats d'elite des camions de renfort",
+    "4": "rare : chefs de village ou coffres"
+  }
+}

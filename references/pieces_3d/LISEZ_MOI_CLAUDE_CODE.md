@@ -48,6 +48,15 @@ Les trois ont les mêmes noeuds : `attache_silencieux`, `attache_viseur`, `attac
 
 Avec `canon_lourd`, déplacer `flash_tir` de 0,17 m vers l'avant.
 
+## Niveaux des pièces (demandé par Alex)
+Chaque pièce interne de l'arme existe en 4 niveaux, reconnus par leur couleur : 1 gris (origine), 2 bleu, 3 rouge, 4 or.
+Chaque pièce a des avantages ET des désavantages. Tout est dans `ameliorations_pieces.json` : couleurs, noeud à colorer, pourcentages par niveau.
+- Pièces : `ressort`, `culasse`, `canon`, `detente`, `crosse`, `chargeur`. Ces noeuds existent dans les trois armes.
+- Pour montrer le niveau : mettre un `material_override` (StandardMaterial3D, couleur et réglages du JSON) sur le noeud de la pièce. Niveau 1 = pas d'override.
+- Exemple d'Alex, le ressort plus raide : plus de dégâts, plus de portée, moins de recul vers le haut, mais cadence plus lente.
+- À l'établi, jouer `assemblage` pour monter l'arme pièce par pièce, et afficher à côté de la pièce ses avantages en vert et ses désavantages en rouge.
+- Aperçu : `../videos/pieces_par_niveau.jpg`.
+
 ## Règles de jeu demandées par Alex
 1. **Pièces sur les ennemis** : silencieux, viseurs et poignées se ramassent et s'ajoutent à notre arme.
 2. **Journées** : chaque jour qui passe fait monter le niveau personnel. Plus on avance, plus on construit et modifie d'armes.
