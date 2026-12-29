@@ -119,6 +119,21 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Des cochons : la viande, pour nourrir le village.
 - **Tout passe par le magasin du village** : ce qu'on produit et ce qu'on achète.
 - **Les villages s'entraident.** Une fois qu'on contrôle un village et qu'on l'a bâti assez grand, il peut livrer des matériaux ou de la nourriture aux villages plus petits.
+- **La livraison se fait en camion** (réponse d'Alex).
+
+### Le Camp 54 : là où la vie du pays recommence
+- On commence petit : le premier village à bâtir, c'est le **Camp 54**. C'est là que tout repart : le bois, la ferme, les maisons, le magasin.
+- Plus tard, on bâtit une **ville au centre de la carte**, pour ensuite continuer à découvrir toute la carte. Ça va être plus dur là-bas, mais on sera rodés : on aura déjà notre camp de base bâti.
+
+### Les patrouilles de reconnaissance
+- L'ennemi n'envoie pas une armée : il envoie quelques soldats qui font une **routine de reconnaissance**.
+- Il faut les abattre avant qu'ils appellent du renfort sur notre village. S'ils appellent, c'est le pire qui arrive.
+- Ça arrive surtout autour du village du centre de la carte, moins au Camp 54.
+
+### Les villageois qu'on engage
+- Des **tireurs d'élite** (snipers) pour garder le village.
+- Des **pigeons** : des villageois qui s'engagent à faire le guet. Le pigeon vient nous porter un message, par exemple « dans une journée, des soldats vont peut-être passer au village ».
+- Le village tombe alors en **alerte** : on attend les soldats et on les élimine avant qu'ils appellent du renfort.
 
 ## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
 - le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;

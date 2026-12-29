@@ -167,6 +167,21 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - Des cochons : la viande, pour nourrir le village.
 - **Tout passe par le magasin du village** : ce qu'on produit et ce qu'on achète.
 - **Les villages s'entraident.** Une fois qu'on contrôle un village et qu'on l'a bâti assez grand, il peut livrer des matériaux ou de la nourriture aux villages plus petits.
+- **La livraison se fait en camion** (réponse d'Alex).
+
+## Le Camp 54 : là où la vie du pays recommence
+- On commence petit : le premier village à bâtir, c'est le **Camp 54**. C'est là que tout repart : le bois, la ferme, les maisons, le magasin.
+- Plus tard, on bâtit une **ville au centre de la carte**, pour ensuite continuer à découvrir toute la carte. Ça va être plus dur là-bas, mais on sera rodés : on aura déjà notre camp de base bâti.
+
+## Les patrouilles de reconnaissance
+- L'ennemi n'envoie pas une armée : il envoie quelques soldats qui font une **routine de reconnaissance**.
+- Il faut les abattre avant qu'ils appellent du renfort sur notre village. S'ils appellent, c'est le pire qui arrive.
+- Ça arrive surtout autour du village du centre de la carte, moins au Camp 54.
+
+## Les villageois qu'on engage
+- Des **tireurs d'élite** (snipers) pour garder le village.
+- Des **pigeons** : des villageois qui s'engagent à faire le guet. Le pigeon vient nous porter un message, par exemple « dans une journée, des soldats vont peut-être passer au village ».
+- Le village tombe alors en **alerte** : on attend les soldats et on les élimine avant qu'ils appellent du renfort.
 
 ## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
 - le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;
@@ -176,11 +191,16 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - les villageois qui transportent le bois (et leur charrette ou leur camion) ;
 - une maison en trois états : abandonnée, en réparation, réparée ;
 - les défenses : palissade, barricade, tour de guet, sacs de sable ;
+- le camion de livraison du village ;
+- le tireur d'élite du village et son poste de tir, le pigeon (villageois messager) ;
+- le soldat de reconnaissance avec sa radio (celui qui appelle le renfort) ;
 - la ferme : grange, clôture de champ, vache, poule, poulailler, cochon, enclos.
 
 ## Questions pour Alex (ajouts du 29 décembre)
 - Combien de fer pour une défense, et combien de 2x4 pour une maison complète ?
 - Le magasin paie le bois et la viande en quoi : en ferraille, comme le reste ?
-- Les villageois viennent chercher le bois à pied, en charrette ou en camion ?
+- Les villageois viennent chercher le bois abattu en camion aussi, comme pour les livraisons ?
 - La journée du jeu finit à 18 h aujourd'hui : on l'allonge jusqu'à 20 h pour le camp ?
-- À partir de quelle grosseur un village peut-il livrer aux autres (nombre de maisons réparées, d'habitants) ? Et qui fait la livraison : des villageois à pied, une charrette, un camion ?
+- À partir de quelle grosseur un village peut-il livrer aux autres (nombre de maisons réparées, d'habitants) ? Réponse d'Alex pour l'instant : on commence par le Camp 54, un petit village. La livraison est en camion.
+- Combien coûte un tireur d'élite ou un pigeon, et en quoi on le paie ?
+- Le pigeon se trompe-t-il des fois (il dit « peut-être ») ?
