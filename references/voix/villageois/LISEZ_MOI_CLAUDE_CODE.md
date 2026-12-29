@@ -33,5 +33,5 @@ Onze phrases, chacune en voix d'homme (`homme_…`) et en voix de femme (`femme_
 - Combien de monde par tâche (ex. un tireur par tour, un chauffeur par camion) ?
 
 ## Vérifié, et pas vérifié
-- Vérifié : les 22 fichiers existent, durent de 1,6 à 4,2 s, sans silence au début.
+- Vérifié : les 22 fichiers existent, durent de 1,5 à 4,2 s, sans silence au début.
 - Pas vérifié : **je ne les ai pas écoutés**. Ce sont des voix de France (Piper), pas un accent d'ici. À écouter sur le PC d'Alex : `references\\voix\\villageois`.
