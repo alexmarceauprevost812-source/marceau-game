@@ -15,6 +15,7 @@ const GREEN := "#4be36a"
 const RED := "#ff5a4d"
 
 var player: Node3D
+var stay_frozen: bool = false  # vrai le soir : le joueur reste au camp de survie après l'établi
 const ALL_ROWS := ["ressort", "culasse", "canon", "detente", "crosse", "chargeur"]
 var rows: Array = ALL_ROWS     # une arme de poing a moins de pièces à changer
 var selected: int = 0
@@ -103,7 +104,7 @@ func close() -> void:
 		display_anim = null
 	var w := _weapon()
 	(w["model"] as Node3D).visible = true
-	player.set("frozen", false)
+	player.set("frozen", stay_frozen)
 	player.call("_refresh_hud")
 
 

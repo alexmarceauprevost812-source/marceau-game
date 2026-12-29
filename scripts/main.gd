@@ -15,6 +15,7 @@ const AllyScript := preload("res://scripts/ally.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const MapScript := preload("res://scripts/map_view.gd")
 const EtabliScript := preload("res://scripts/etabli.gd")
+const SoirScript := preload("res://scripts/soir.gd")
 const MagasinScript := preload("res://scripts/magasin.gd")
 const MAX_ENEMIES := 6
 
@@ -50,7 +51,7 @@ const MOON_POS := Vector3(-40, 90, -160)
 var day: int = 1
 var clock: float = 0.0            # secondes écoulées dans la journée
 var day_length: float = DAY_DEMO if DEMO else DAY_FULL    # durée du jour en secondes, pour 12 heures du jeu (6 h à 18 h)
-var summary_time: float = 8.0     # durée du résumé sous la lune
+var summary_time: float = 8.0     # durée du menu du soir quand il passe tout seul (tests)
 var night_announced: bool = false
 var resting: bool = false         # vrai pendant le camp de survie
 var refugees: int = 0             # femmes et enfants à l'abri au Camp 54
@@ -93,6 +94,9 @@ var magasin: Control
 const BED_TIME := 4.0             # secondes couché pour retrouver toute sa santé
 var in_bed: bool = false
 var map_view: Control
+var soir: Control
+var evening_auto: bool = false    # tests : les étapes du soir passent toutes seules
+var plan: Array[int] = []         # étapes de la marche, choisies le soir sur la carte (numéros des lieux)
 var etabli: Control
 var near_bench: bool = false
 const PIECE_LABELS := {"ressort": "Ressort", "culasse": "Culasse", "canon": "Canon", "detente": "Détente", "crosse": "Crosse"}
@@ -118,6 +122,7 @@ func _ready() -> void:
 	rng.randomize()
 	if get_tree().root.get_meta("test_mode", false):
 		save_path = "user://sauvegarde_test.json"
+		evening_auto = true
 	_load_game()
 	_setup_input()
 	_build_environment()
@@ -174,6 +179,13 @@ func _ready() -> void:
 	hud.add_child(magasin)
 	magasin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	magasin.visible = false
+	soir = SoirScript.new()
+	soir.set("game", self)
+	soir.set("player", player)
+	soir.set("etabli", etabli)
+	hud.add_child(soir)
+	soir.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	soir.visible = false
 	_refresh_goals()
 	if loaded.is_empty():
 		hud.call("show_message", "La sirène hurle... Sors de la tente et prends l'arme dans la cage.")
@@ -641,7 +653,7 @@ func _physics_process(delta: float) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 		get_tree().reload_current_scene()
 		return
-	if magasin.visible or in_bed:
+	if magasin.visible or in_bed or resting:
 		return
 	if Input.is_action_just_pressed("book"):
 		open_book()
@@ -1546,7 +1558,7 @@ func _update_day(delta: float) -> void:
 		sky_mat.ground_horizon_color = horizon
 		env.fog_light_color = horizon
 		env.ambient_light_energy = lerpf(1.0, 2.2, night)
-	if started and int(clock) != int(clock - delta):
+	if started and not resting and int(clock) != int(clock - delta):
 		_refresh_campaign()
 		_every_second()
 		if day == 1 and int(clock) % 60 == 0:
@@ -1615,7 +1627,20 @@ func _every_second() -> void:
 	var head := int(round(atan2(facing.x, -facing.z) / (PI / 4.0)))
 	var to_camp := CAMP_POS - here
 	var camp_dir := int(round(atan2(to_camp.x, -to_camp.z) / (PI / 4.0)))
-	hud.call("set_compass", "Tu regardes vers le %s   ·   Camp 54 : %d m au %s" % [names[posmod(head, 8)], int(to_camp.length()), names[posmod(camp_dir, 8)]])
+	var compass := "Tu regardes vers le %s   ·   Camp 54 : %d m au %s" % [names[posmod(head, 8)], int(to_camp.length()), names[posmod(camp_dir, 8)]]
+	# Le plan de marche choisi la veille : on suit les étapes une par une
+	if not plan.is_empty():
+		var stop: Vector3 = places[plan[0]]["pos"]
+		if Vector2(stop.x - here.x, stop.z - here.z).length() < 45.0:
+			var reached := String(places[plan[0]]["name"])
+			plan.remove_at(0)
+			hud.call("show_message", "Étape atteinte : %s.  %s" % [reached, "Ta marche est terminée." if plan.is_empty() else "Prochaine : %s." % places[plan[0]]["name"]])
+	if not plan.is_empty():
+		var to_stop := (places[plan[0]]["pos"] as Vector3) - here
+		to_stop.y = 0.0
+		var stop_dir := int(round(atan2(to_stop.x, -to_stop.z) / (PI / 4.0)))
+		compass += "\n► %s : %d m au %s" % [places[plan[0]]["name"], int(to_stop.length()), names[posmod(stop_dir, 8)]]
+	hud.call("set_compass", compass)
 
 
 # ---------------------------------------------------------------- camp de survie, sauvegarde
@@ -1629,6 +1654,8 @@ func open_book() -> void:
 		hud.call("show_message", "Le livre ne s'ouvre qu'à la nuit tombée.")
 		return
 	resting = true
+	map_view.visible = false
+	hud.call("set_hint", "")
 	player.set("frozen", true)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		(e as Node).set("blind", true)
@@ -1673,8 +1700,7 @@ func open_book() -> void:
 
 	# Sauvegarde : la partie reprendra au matin du jour suivant
 	xp += 100   # une journée de plus de survie
-	var filled := int(player.call("fill_magazines"))
-	var summary := _day_summary(filled)
+	var summary := _day_summary()
 	save_game(day + 1)
 
 	# On lève les yeux vers la lune
@@ -1689,9 +1715,9 @@ func open_book() -> void:
 		player.rotation.y = lerp_angle(yaw_from, yaw_to, k)
 		cam.rotation.x = lerpf(pitch_from, pitch_to, k), 0.0, 1.0, 2.0).set_trans(Tween.TRANS_SINE)
 	await get_tree().create_timer(2.2).timeout
-	hud.call("show_summary", summary)
-	await get_tree().create_timer(summary_time).timeout
-	hud.call("hide_summary")
+	# Le menu du soir : rapport, armes, chargeurs, puis la carte au laser
+	await soir.run(summary, summary_time / 4.0 if evening_auto else 0.0)
+	save_game(day + 1)   # avec les armes modifiées et le plan de marche
 
 	# Le matin se lève : nouvelle journée, plus dure que la précédente
 	day += 1
@@ -1721,7 +1747,7 @@ func open_book() -> void:
 	hud.call("show_message", "La sirène hurle : jour %d. Les infectés sont plus nombreux et plus rapides." % day)
 
 
-func _day_summary(filled: int) -> String:
+func _day_summary() -> String:
 	var lines: Array[String] = [
 		"JOUR %d TERMINÉ" % day,
 		"Ton niveau : %d" % level(),
@@ -1734,7 +1760,6 @@ func _day_summary(filled: int) -> String:
 		"Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes" % [refugees, builders, guards],
 		"Ton équipe : %d" % team,
 		"Depuis le début : %d sauvés, %d éliminés" % [saved, score],
-		"Chargeurs remplis pour demain : %d" % filled,
 		"",
 		"Partie sauvegardée",
 	]
@@ -1747,7 +1772,7 @@ func save_game(next_day: int) -> void:
 		"refugees": refugees, "builders": builders, "guards": guards, "team": team,
 		"xp": xp, "skins": player.get("unlocked_skins"),
 		"pos": [player.global_position.x, player.global_position.y, player.global_position.z],
-		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "discovered": discovered, "taken": taken,
+		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"),
 	}
@@ -1778,6 +1803,9 @@ func _apply_loaded_world() -> void:
 	discovered.clear()
 	for n in (loaded.get("discovered", [0]) as Array):
 		discovered.append(int(n))
+	for n in (loaded.get("plan", []) as Array):
+		if int(n) >= 0 and int(n) < (world.get("places") as Array).size():
+			plan.append(int(n))
 	for n in (loaded.get("taken", []) as Array):
 		taken.append(int(n))
 
@@ -1851,5 +1879,6 @@ func _restore_after_start() -> void:
 		for kind in (loaded.get("elite_mods", {}) as Dictionary).get(str(index), []):
 			_apply_elite(index, String(kind))
 		_remove_weapon_pickups(index)
+	player.call("fill_magazines")   # une partie reprend toujours un matin, chargeurs pleins
 	for i in range(team):
 		_spawn_member("equipe", player.global_position + Vector3(1.5 + i, 0.2, -1.5))

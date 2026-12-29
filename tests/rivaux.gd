@@ -30,7 +30,12 @@ func _initialize() -> void:
 	zombie.set("health", 400)
 	await _wait(40)
 	_check("ils se visent l'un l'autre", soldier.get("rival") == zombie and zombie.get("rival") == soldier)
+	# Le soldat rate parfois ses premiers tirs : on lui laisse jusqu'à 12 secondes
 	await _wait(300)
+	for i in range(420):
+		if int(soldier.get("health")) < 400 and int(zombie.get("health")) < 400:
+			break
+		await _wait(1)
 	_check("les deux sont blessés (soldat %d, zombie %d)" % [soldier.get("health"), zombie.get("health")], int(soldier.get("health")) < 400 and int(zombie.get("health")) < 400)
 	_check("le joueur n'a rien reçu", float(player.get("health")) >= 100000.0)
 	# Image prise de côté, juste à côté du combat

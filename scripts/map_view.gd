@@ -62,6 +62,15 @@ func _draw() -> void:
 		else:
 			draw_circle(at, 4.0, color)
 			draw_string(font, at + Vector2(7, 4), String(place["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
+	# La marche prévue la veille (menu du soir)
+	var walker: Node3D = game.get("player")
+	if is_instance_valid(walker):
+		var last := _to_map(walker.global_position, origin, scale_px)
+		for n in (game.get("plan") as Array):
+			var stop := _to_map(places[int(n)]["pos"], origin, scale_px)
+			draw_dashed_line(last, stop, Color(1.0, 0.55, 0.1), 3.0, 9.0)
+			draw_arc(stop, 11.0, 0, TAU, 24, Color(1.0, 0.55, 0.1), 3.0)
+			last = stop
 	# Le joueur : une flèche qui montre où il regarde
 	var player: Node3D = game.get("player")
 	if is_instance_valid(player):
@@ -81,7 +90,7 @@ func _draw() -> void:
 		["", Color.WHITE],
 		["■ Village ennemi", colors["village"]], ["■ Village repris (base, magasin)", Color(0.3, 0.5, 1.0)], ["● Chalet de chasse", colors["chalet"]], ["● Coffre", colors["coffre"]],
 		["● Camp ennemi", colors["camp"]], ["● Camp libéré", Color(0.3, 0.5, 1.0)], ["● Repère", colors["repere"]], ["● Lac", colors["lac"]],
-		["▲ Toi", Color(1, 1, 1)], ["", Color.WHITE], ["M : fermer la carte", Color(0.7, 0.7, 0.7)],
+		["▲ Toi", Color(1, 1, 1)], ["- - Ta marche prévue", Color(1.0, 0.55, 0.1)], ["", Color.WHITE], ["M : fermer la carte", Color(0.7, 0.7, 0.7)],
 	]
 	for i in range(lines.size()):
 		draw_string(font, Vector2(x, 60.0 + i * 24.0), String(lines[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, lines[i][1])
