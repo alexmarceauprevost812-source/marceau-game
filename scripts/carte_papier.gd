@@ -387,7 +387,7 @@ func _draw_notes() -> void:
 			2: _word(Vector2(NOTES.x + 2, y), "?", 28, Color(BROWN, 0.6))
 			3: _cabin(mark)
 			4: _chest(mark)
-		_word(Vector2(NOTES.x + 32, y - 4), ["repris (base, magasin)", "aux mains de l'ennemi", "pas encore vu", "chalet (établi)", "coffre"][k], 21, [BLUE, RED, BROWN, BROWN, BROWN][k])
+		_word(Vector2(NOTES.x + 32, y - 4), ["repris (base, magasin)", "aux mains de l'ennemi", "pas encore vu", "chalet de chasse", "coffre"][k], 21, [BLUE, RED, BROWN, BROWN, BROWN][k])
 		y += 38.0 if k < 1 else 34.0
 	if live:
 		_word(Vector2(NOTES.x, 660), "M : fermer", 25, BROWN)

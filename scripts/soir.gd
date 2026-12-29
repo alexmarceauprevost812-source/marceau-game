@@ -12,7 +12,7 @@ const STEPS := ["JOURNAL", "ATELIER", "CHARGEURS", "CARTE"]
 const MAX_STOPS := 6
 const WALK := 5.5                # vitesse de marche du joueur (mètres par seconde)
 const GREY := "#9aa4ad"
-const KIND_NAMES := {"camp54": "Ton camp", "village": "Village", "camp": "Camp ennemi", "chalet": "Chalet de chasse (établi, caisses, survivant)", "coffre": "Campement abandonné (coffre)", "lac": "Lac", "repere": "Repère"}
+const KIND_NAMES := {"camp54": "Ton camp", "village": "Village", "camp": "Camp ennemi", "chalet": "Chalet de chasse (outil, caisses, survivant)", "coffre": "Campement abandonné (coffre)", "lac": "Lac", "repere": "Repère"}
 
 var game: Node
 var player: CharacterBody3D
@@ -358,7 +358,7 @@ func _place_info(i: int) -> String:
 	if kind == "village":
 		var title := String(place["name"])
 		if int(game.call("village_state_named", title)) == 2:
-			out += "[color=#6fb0ff]Repris : base, magasin, établi[/color]\n"
+			out += "[color=#6fb0ff]Repris : magasin, armes à modifier[/color]\n"
 		else:
 			var number := -1
 			var villages: Array = world.get("VILLAGES")

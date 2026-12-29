@@ -19,11 +19,16 @@ func _initialize() -> void:
 	main.call("_take_pickup", 0)
 	var bench: Vector3 = ((main.get("world") as Node).get("cabin_benches") as Array)[0]
 	player.global_position = Vector3(bench.x, 1.0, bench.z) + Vector3(1.6, 0, 0)
+	main.call("open_bench")
+	print("OK chalet : établi fermé" if not (main.get("etabli") as Control).visible else "ERROR établi ouvert dans un chalet")
+	# Le jour, l'établi est au magasin d'un village repris
+	(main.get("village_state") as Array)[0] = 2
+	player.global_position = ((main.get("world") as Node).get("shop_spots") as Array)[0] + Vector3(0, 0.5, 0)
 	for i in range(90):
 		await physics_frame
 	var w: Dictionary = (player.get("weapons") as Array)[0]
 	print("départ -> dégâts ", w["damage"], "  intervalle ", snappedf(w["interval"], 0.001), "  portée ", w["range"], "  chargeur ", w["mag"])
-	print("établi proche : ", main.call("bench_near"))
+	print("magasin proche : ", main.call("shop_near"))
 	for mod in ["piece_ressort_2", "piece_ressort_3", "piece_ressort_4", "piece_culasse_3", "piece_canon_2", "piece_crosse_4", "mag_court"]:
 		player.call("apply_mod", mod)
 	print("pièce en double refusée : ", player.call("apply_mod", "piece_ressort_3"))

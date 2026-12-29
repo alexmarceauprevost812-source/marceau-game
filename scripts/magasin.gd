@@ -1,6 +1,6 @@
 extends Control
 # Le magasin d'une base (village repris). On paye avec de la ferraille.
-# A/D : changer de rayon. W/S : choisir. E : acheter. Échap : fermer.
+# A/D : changer de rayon. W/S : choisir. E : acheter. T : modifier ses armes. Échap : fermer.
 
 # [genre, ce que c'est, nom affiché, prix]
 const RAYONS := {
@@ -113,6 +113,10 @@ func _input(event: InputEvent) -> void:
 		change(1)
 	elif event.is_action_pressed("ui_cancel"):
 		close()
+	elif event.is_action_pressed("workbench"):
+		# Du comptoir à l'établi, sans ressortir
+		close()
+		game.call("open_bench")
 	elif event.is_action_pressed("interact") or event.is_action_pressed("ui_accept"):
 		if cooldown <= 0.0:
 			buy()
@@ -185,7 +189,7 @@ func buy() -> bool:
 	game.call("_refresh_campaign")
 	note = "Acheté : %s." % label(item)
 	if str(item[1]).begins_with("piece_") or str(item[1]) == "mag_court":
-		note += " Monte la pièce à l'établi (T)."
+		note += " Appuie sur T pour la monter."
 	_refresh()
 	return true
 
@@ -200,7 +204,7 @@ func label(item: Array) -> String:
 func _refresh() -> void:
 	var money := int(game.get("ferraille"))
 	var out := "[b]MAGASIN DE LA BASE[/b]      [color=#ffd24a]Ferraille : %d[/color]\n" % money
-	out += "[color=#9aa4ad]A/D : rayon   ·   W/S : choisir   ·   E : acheter   ·   Échap : fermer[/color]\n\n"
+	out += "[color=#9aa4ad]A/D : rayon   ·   W/S : choisir   ·   E : acheter   ·   T : modifier   ·   Échap : fermer[/color]\n\n"
 	var names: Array = RAYONS.keys()
 	for i in range(names.size()):
 		out += "[b][color=#ffffff][%s][/color][/b]  " % names[i] if i == rayon else "[color=#7b848c]%s[/color]  " % names[i]

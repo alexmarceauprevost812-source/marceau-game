@@ -74,7 +74,7 @@ func _initialize() -> void:
 	await _shot("base")
 	player.global_position = center + Vector3(10.0, 1.0, -3.4)
 	await _wait(5)
-	_check("magasin et établi dans la base", bool(main.call("shop_near")) and bool(main.call("bench_near")))
+	_check("magasin et établi dans la base", bool(main.call("shop_near")))
 	(main.get("hud") as CanvasLayer).visible = false
 	(player.get("holder") as Node3D).visible = false
 	await _shot("comptoir")
@@ -109,7 +109,14 @@ func _initialize() -> void:
 	await _shot("modifications")
 	shop.call("change", 1)
 	_check("peinture désert", bool(shop.call("buy")) and int(main.get("ferraille")) == 25)
-	shop.call("close")
+	var ev := InputEventAction.new()
+	ev.action = "workbench"
+	ev.pressed = true
+	shop.call("_input", ev)
+	var bench: Control = main.get("etabli")
+	_check("T au magasin : on passe à l'établi", not shop.visible and bench.visible and bool(player.get("frozen")))
+	bench.call("close")
+	_check("établi fermé, joueur libre", not bench.visible and not bool(player.get("frozen")))
 	# La carte montre la base
 	var map: Control = main.get("map_view")
 	map.visible = true

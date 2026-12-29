@@ -677,7 +677,7 @@ func _physics_process(delta: float) -> void:
 		map_view.visible = not map_view.visible
 		map_view.queue_redraw()
 	if shop_near():
-		hud.call("set_hint", "E : magasin   ·   T : établi")
+		hud.call("set_hint", "E : magasin   ·   T : modifier tes armes")
 		if Input.is_action_just_pressed("interact") and not etabli.visible and float(magasin.get("cooldown")) <= 0.0:
 			magasin.call("open")
 		return
@@ -790,7 +790,7 @@ func _take_pickup(i: int) -> void:
 			hud.call("show_message", refusal)
 			return
 		if mod.begins_with("piece_"):
-			hud.call("show_message", "%s : à monter ce soir à l'atelier, ou à un établi (T)." % pick["label"])
+			hud.call("show_message", "%s : à monter ce soir à l'atelier,\nou au magasin d'un village repris (T)." % pick["label"])
 		elif mod.begins_with("plaque"):
 			hud.call("show_message", "Plaque d'armure ramassée (%d en réserve). X pour la mettre." % int(player.get("plates")))
 		elif mod == "chargeur_vide":
@@ -1142,7 +1142,7 @@ func _try_free_village(i: int) -> void:
 	_add_xp(200)
 	_refresh_goals()
 	if not won:
-		hud.call("show_message", "%s EST LIBRE !\nLe village devient une base : magasin et établi près du drapeau." % String((world.get("VILLAGES") as Array)[i]["name"]).to_upper())
+		hud.call("show_message", "%s EST LIBRE !\nLe village devient une base : achète et modifie tes armes au magasin, près du drapeau." % String((world.get("VILLAGES") as Array)[i]["name"]).to_upper())
 
 
 func _bed_near() -> Node3D:
@@ -1359,16 +1359,10 @@ func _on_elite_died(e: CharacterBody3D) -> void:
 
 # ---------------------------------------------------------------- établi et pièces à niveaux
 
-func bench_near() -> bool:
-	for b in (world.get("cabin_benches") as Array):
-		if (b as Vector3).distance_to(player.global_position) < 3.2:
-			return true
-	return shop_near()
-
-
 func open_bench() -> void:
-	if not bench_near():
-		hud.call("show_message", "Il faut être devant un établi : dans un chalet de chasse ou dans une base.")
+	# Décidé par Alex : le jour, seulement au magasin d'un village repris ; le soir, à l'atelier
+	if not shop_near():
+		hud.call("show_message", "Modifie tes armes au magasin d'un village repris,\nou ce soir à l'atelier.")
 	elif not bool(player.get("has_weapon")):
 		hud.call("show_message", "Il te faut d'abord une arme.")
 	else:
@@ -1632,9 +1626,9 @@ func _every_second() -> void:
 				if (a as Node).has_meta("site") and int((a as Node).get_meta("site")) == i and String((a as Node).get("role")) == "":
 					(a as Node).queue_free()
 			site_state[i] = 0
-	var at_bench := bench_near()
+	var at_bench := shop_near()
 	if at_bench and not near_bench:
-		hud.call("show_message", "Base : E pour le magasin, T pour l'établi." if shop_near() else "Établi : appuie sur T pour monter ton arme pièce par pièce.")
+		hud.call("show_message", "Magasin : E pour acheter, T pour modifier tes armes.")
 	near_bench = at_bench
 	_check_alarms(here)
 	# Les camps ennemis
