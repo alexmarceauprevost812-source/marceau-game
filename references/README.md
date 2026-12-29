@@ -21,6 +21,7 @@ Aucun fichier du jeu n'est ici. Claude Code s'occupe du jeu, de la map et du cod
 | `heros/` | Le héros vu de dehors (capuche, jeans déchirés) : repos, marche, course, bûcher, piocher, marquer. **Lire son LISEZ_MOI** |
 | `travail_bois_mine/` | Hache, pioche, canne de peinture, sapins à abattre (au ras du sol ou à 4 pieds), billots, 2x4, roche à minerai. **Lire son LISEZ_MOI** |
 | `village_defenses_ferme/` | Palissade, porte, barricade, sacs de sable, tour de guet ; grange, clôtures, enclos, poulailler ; vache, cochon, poule ; camion du village. **Lire son LISEZ_MOI** |
+| `sons/` | 19 sons fabriqués par calcul : hache, pioche, arbre qui tombe, pas, canne de peinture, bouclier, camion, vache, poule, cochon. Pas encore écoutés. **Lire son LISEZ_MOI** |
 | `outils_batir/` | `batir.py` et les textures qui servent à refaire le chalet et les maisons-buttes dans Blender |
 | `lunette/` | Réticule de la lunette et marche à suivre pour la visée. **Lire `lunette/LISEZ_MOI_CLAUDE_CODE.md`** |
 | `voix/` | Cris de guerre |
