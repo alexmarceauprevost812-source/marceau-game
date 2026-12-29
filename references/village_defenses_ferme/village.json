@@ -1,0 +1,386 @@
+{
+ "repere": "Godot : x, y (haut), z ; chaque fichier regarde vers +z",
+ "fichiers": {
+  "defenses_village.glb": {
+   "collisions": [
+    {
+     "nom": "palissade_4m",
+     "centre": [
+      0.0,
+      1.5,
+      -0.065
+     ],
+     "taille": [
+      4,
+      3.0,
+      0.43
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "porte_poteau_g",
+     "centre": [
+      4.0,
+      1.9,
+      -0.0
+     ],
+     "taille": [
+      0.4,
+      3.8,
+      0.4
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "porte_poteau_d",
+     "centre": [
+      8.0,
+      1.9,
+      -0.0
+     ],
+     "taille": [
+      0.4,
+      3.8,
+      0.4
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "porte_battants",
+     "centre": [
+      6.0,
+      1.5,
+      -0.0
+     ],
+     "taille": [
+      3.6,
+      3.0,
+      0.12
+     ],
+     "mobile": true
+    },
+    {
+     "nom": "barricade",
+     "centre": [
+      0.0,
+      0.75,
+      5.0
+     ],
+     "taille": [
+      3.2,
+      1.5,
+      1.6
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "sacs_de_sable",
+     "centre": [
+      6.0,
+      0.55,
+      4.775
+     ],
+     "taille": [
+      3.8,
+      1.1,
+      0.95
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "tour_poteau",
+     "centre": [
+      -8.5,
+      2.5,
+      1.5
+     ],
+     "taille": [
+      0.3,
+      5.0,
+      0.3
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "tour_poteau",
+     "centre": [
+      -5.5,
+      2.5,
+      1.5
+     ],
+     "taille": [
+      0.3,
+      5.0,
+      0.3
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "tour_poteau",
+     "centre": [
+      -8.5,
+      2.5,
+      -1.5
+     ],
+     "taille": [
+      0.3,
+      5.0,
+      0.3
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "tour_poteau",
+     "centre": [
+      -5.5,
+      2.5,
+      -1.5
+     ],
+     "taille": [
+      0.3,
+      5.0,
+      0.3
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "tour_plancher",
+     "centre": [
+      -7.0,
+      4.96,
+      -0.0
+     ],
+     "taille": [
+      3.4,
+      0.08,
+      3.4
+     ],
+     "mobile": false
+    }
+   ],
+   "reperes": {
+    "poste_du_tireur": [
+     -7,
+     5.0,
+     1.0
+    ],
+    "pied_de_l_echelle": [
+     -5.0,
+     0,
+     -1.0
+    ]
+   }
+  },
+  "ferme.glb": {
+   "collisions": [
+    {
+     "nom": "grange_mur_g",
+     "centre": [
+      -3.925,
+      1.7,
+      -0.0
+     ],
+     "taille": [
+      0.15,
+      3.4,
+      10.0
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "grange_mur_d",
+     "centre": [
+      3.925,
+      1.7,
+      -0.0
+     ],
+     "taille": [
+      0.15,
+      3.4,
+      10.0
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "grange_fond",
+     "centre": [
+      0.0,
+      1.7,
+      -4.925
+     ],
+     "taille": [
+      8.0,
+      3.4,
+      0.15
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "grange_avant_g",
+     "centre": [
+      -2.775,
+      1.7,
+      4.925
+     ],
+     "taille": [
+      2.45,
+      3.4,
+      0.15
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "grange_avant_d",
+     "centre": [
+      2.775,
+      1.7,
+      4.925
+     ],
+     "taille": [
+      2.45,
+      3.4,
+      0.15
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "grange_portes",
+     "centre": [
+      0.0,
+      1.5,
+      5.05
+     ],
+     "taille": [
+      3.1,
+      3.0,
+      0.1
+     ],
+     "mobile": true
+    },
+    {
+     "nom": "enclos_cochons",
+     "centre": [
+      -9.0,
+      0.5,
+      2.0
+     ],
+     "taille": [
+      5.0,
+      1.0,
+      5.0
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "poulailler",
+     "centre": [
+      9.0,
+      1.05,
+      -2.0
+     ],
+     "taille": [
+      1.7,
+      2.1,
+      1.4
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "cour_poules",
+     "centre": [
+      9.0,
+      0.65,
+      -0.35
+     ],
+     "taille": [
+      3.2,
+      1.3,
+      1.9
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "abreuvoir",
+     "centre": [
+      0.0,
+      0.275,
+      9.0
+     ],
+     "taille": [
+      1.8,
+      0.55,
+      0.6
+     ],
+     "mobile": false
+    },
+    {
+     "nom": "balle_de_foin",
+     "centre": [
+      3.0,
+      0.6,
+      9.0
+     ],
+     "taille": [
+      1.2,
+      1.2,
+      1.2
+     ],
+     "mobile": false
+    }
+   ],
+   "reperes": {
+    "dans_la_grange": [
+     0,
+     0,
+     0
+    ],
+    "devant_la_grange": [
+     0,
+     0,
+     7.0
+    ],
+    "milieu_enclos": [
+     -9,
+     0,
+     2
+    ],
+    "cour_des_poules": [
+     9,
+     0,
+     -0.3
+    ]
+   }
+  },
+  "camion_village.glb": {
+   "collisions": [
+    {
+     "nom": "camion",
+     "centre": [
+      0.0,
+      1.15,
+      0.025
+     ],
+     "taille": [
+      2.24,
+      2.3,
+      6.35
+     ],
+     "mobile": false
+    }
+   ],
+   "reperes": {
+    "place_du_chauffeur": [
+     0.45,
+     1.2,
+     1.2
+    ],
+    "arriere_du_plateau": [
+     0,
+     0,
+     -3.6
+    ]
+   },
+   "note": "un seul chargement visible à la fois : billots, 2x4 ou nourriture"
+  }
+ }
+}

@@ -109,6 +109,18 @@ class B:
                 s.poly(C)
         return s
 
+    def ovale(s, c, r, seg=12, ann=8):
+        # une boule étirée (corps d'animal, sac, buisson) : centre c, rayons r
+        def pt(i, j):
+            az = 2 * math.pi * (i % seg) / seg; el = -math.pi / 2 + math.pi * j / ann
+            return (c[0] + r[0] * math.cos(el) * math.cos(az), c[1] + r[1] * math.cos(el) * math.sin(az), c[2] + r[2] * math.sin(el))
+        for j in range(ann):
+            for i in range(seg):
+                if j == 0: s.poly([pt(0, 0), pt(i + 1, 1), pt(i, 1)], lisse=True)
+                elif j == ann - 1: s.poly([pt(i, j), pt(i + 1, j), pt(0, ann)], lisse=True)
+                else: s.poly([pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)], lisse=True)
+        return s
+
     def objet(s, nom, parent=None, pos=(0, 0, 0)):
         me = bpy.data.meshes.new(nom); s.bm.to_mesh(me); s.bm.free()
         for mt in s.mats:

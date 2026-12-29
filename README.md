@@ -155,15 +155,9 @@ Une capuche sur la tête, une arme dans le dos, des jeans un peu déchirés.
 - **À 4 pieds de terre.** Le bout qui reste debout devient un futur piquet de clôture. Environ 4 pieds, c'est la hauteur des piquets de champ en campagne par chez lui.
 - Pourquoi : au lieu de fabriquer des piquets et de les planter, ils sont déjà là où on a bûché. Ça sauve du temps pour tout bâtir.
 
-## Modèles et animations que ça demande (côté Claude chat, pas encore faits)
-- le héros vu de dehors (capuche, arme dans le dos, jeans déchirés), avec les animations : bûcher, piocher, marcher, courir ;
-- la hache, la pioche, la canne de peinture ;
-- un arbre marqué, un arbre qui tombe, la souche au ras du sol, la souche de 4 pieds, les billots, la pile de 2x4 ;
-- la grosse roche à minerai, le minerai de fer ;
-- les villageois qui transportent le bois (et leur charrette ou leur camion) ;
-- une maison en trois états : abandonnée, en réparation, réparée ;
-- les défenses : palissade, barricade, tour de guet, sacs de sable ;
-- la ferme : grange, clôture de champ, vache, poule, poulailler, cochon, enclos.
+## Modèles et animations que ça demande (côté Claude chat)
+- **Faits le 29 décembre** (voir `references/heros/`, `travail_bois_mine/`, `village_defenses_ferme/`) : le héros vu de dehors avec bûcher, piocher, marcher, courir, marquer ; la hache, la pioche, la canne de peinture ; les sapins à abattre (au ras du sol ou à 4 pieds), les billots, la pile de 2x4 ; la grosse roche à minerai et le minerai de fer ; la palissade, la barricade, la tour de guet, les sacs de sable ; la grange, les clôtures, la vache, la poule, le poulailler, le cochon, l'enclos ; le camion du village.
+- **Restent à faire** : les villageois (homme, femme, enfant) et ceux qui transportent le bois ; le tireur d'élite et le pigeon ; le soldat de reconnaissance avec sa radio ; les soldats du village ; une maison en trois états (abandonnée, en réparation, réparée) ; pour la carte, les marques de zone et les pions du plan.
 
 ## Questions pour Alex (ajouts du 29 décembre)
 - Combien de fer pour une défense, et combien de 2x4 pour une maison complète ?

@@ -31,3 +31,5 @@ print('textures faites')
 h = cv2.imread(B + 'herbe.png').astype(np.float32) / 255; h = h / h.mean((0, 1)) * np.array([.20, .52, .31], np.float32)
 cv2.imwrite(O + 'herbe.png', np.clip(h * 255, 0, 255).astype(np.uint8))
 teinte('bois_planches', 'porte_butte', (.86, .36, .09))
+# Pour la ferme : planches rouges de la grange, tôle du toit
+teinte('bois_planches', 'planches_rouges', (.52, .10, .07)); teinte('tole', 'tole_toit', (.40, .42, .45))
