@@ -28,11 +28,31 @@ const RAYONS := {
 	"PROTECTION": [
 		["mod", "plaque_1", "Une plaque d'armure", 20], ["mod", "plaque_3", "Trois plaques d'armure", 50],
 	],
+	# Le travail et la construction. Le 5e élément est ce qu'il faut en plus de la ferraille.
+	"OUTILS": [
+		["outil", "hache", "Hache de bûcheron, avec sa canne de peinture", 20],
+		["outil", "pioche", "Pioche de mineur", 25],
+	],
+	"DÉFENSES": [
+		["defense", "sacs", "Sacs de sable", 0, {"fer": 3}],
+		["defense", "barricade", "Barricade de pieux", 0, {"bois": 4, "fer": 4}],
+		["defense", "palissade", "Palissade avec sa porte", 0, {"bois": 16, "fer": 8}],
+		["defense", "tour", "Tour de guet", 0, {"bois": 12, "fer": 6}],
+	],
+	"FERME": [
+		["ferme", "grange", "Grange (la ferme rapporte plus)", 0, {"bois": 30}],
+		["ferme", "poulailler", "Poulailler et 3 poules : des œufs", 20, {"bois": 10}],
+		["ferme", "enclos", "Enclos et 2 cochons : de la viande", 30, {"bois": 12}],
+		["ferme", "vache", "Une vache : lait et viande (4 au maximum)", 40],
+	],
 }
+const CAMP_ONLY := ["FERME"]                              # rayons du chantier du Camp 54 seulement
+const CAMP_LIST := ["OUTILS", "FERME", "DÉFENSES"]        # tout ce que vend le chantier
 
 var game: Node
 var player: Node3D
 var rayon: int = 0
+var village: int = -1         # village du magasin ; -1 = le chantier du Camp 54
 var selected: int = 0
 var cooldown: float = 0.0
 var note: String = ""
@@ -68,14 +88,24 @@ func _process(delta: float) -> void:
 	cooldown = maxf(0.0, cooldown - delta)
 
 
+func names() -> Array:
+	# Les rayons de l'endroit où on est
+	if village < 0:
+		return CAMP_LIST
+	return RAYONS.keys().filter(func(k: String) -> bool: return not CAMP_ONLY.has(k))
+
+
 func items() -> Array:
-	return RAYONS[RAYONS.keys()[rayon]]
+	return RAYONS[names()[rayon]]
 
 
-func open() -> void:
+func open(where: int = 0) -> void:
 	if visible or not bool(player.get("has_weapon")):
 		return
 	visible = true
+	village = where
+	rayon = mini(rayon, names().size() - 1)
+	selected = 0
 	note = "Bienvenue, soldat. Prends ce qu'il te faut."
 	cooldown = 0.3
 	player.set("frozen", true)
@@ -113,7 +143,7 @@ func _input(event: InputEvent) -> void:
 		change(1)
 	elif event.is_action_pressed("ui_cancel"):
 		close()
-	elif event.is_action_pressed("workbench"):
+	elif event.is_action_pressed("workbench") and village >= 0:
 		# Du comptoir à l'établi, sans ressortir
 		close()
 		game.call("open_bench")
@@ -131,7 +161,7 @@ func move(step: int) -> void:
 
 
 func change(step: int) -> void:
-	rayon = posmod(rayon + step, RAYONS.size())
+	rayon = posmod(rayon + step, names().size())
 	selected = 0
 	_refresh()
 
@@ -140,6 +170,10 @@ func owned(item: Array) -> bool:
 	# Vrai si le joueur a déjà cet article
 	if item[0] == "arme":
 		return bool((player.get("weapons") as Array)[int(item[1])]["owned"])
+	if item[0] == "outil":
+		return bool((game.get("travail") as Node).call("has_tool", String(item[1])))
+	if item[0] == "defense" or item[0] == "ferme":
+		return bool((game.get("batir") as Node).call("has_built", String(item[0]), String(item[1]), village))
 	if item[0] != "mod":
 		return false
 	var kind := String(item[1])
@@ -169,10 +203,16 @@ func buy() -> bool:
 		refusal = "Tu as déjà cet article."
 	elif int(game.get("ferraille")) < price:
 		refusal = "Il te manque %d de ferraille." % (price - int(game.get("ferraille")))
+	elif lacking(item) != "":
+		refusal = "Il te manque %s." % lacking(item)
 	else:
 		match String(item[0]):
 			"arme":
 				game.call("buy_weapon", int(item[1]))
+			"outil":
+				(game.get("travail") as Node).call("add_tool", String(item[1]))
+			"defense", "ferme":
+				refusal = String((game.get("batir") as Node).call("build", String(item[0]), String(item[1]), village))
 			"remplir":
 				if int(player.call("fill_magazines")) == 0:
 					refusal = "Tes chargeurs sont déjà pleins."
@@ -186,12 +226,38 @@ func buy() -> bool:
 		_refresh()
 		return false
 	game.set("ferraille", int(game.get("ferraille")) - price)
+	for what in need(item):
+		(game.get("travail") as Node).call("spend", what, int(need(item)[what]))
 	game.call("_refresh_campaign")
 	note = "Acheté : %s." % label(item)
 	if str(item[1]).begins_with("piece_") or str(item[1]) == "mag_court":
 		note += " Appuie sur T pour la monter."
 	_refresh()
 	return true
+
+
+func need(item: Array) -> Dictionary:
+	# Bois et fer demandés, en plus de la ferraille
+	return item[4] if item.size() > 4 else {}
+
+
+func lacking(item: Array) -> String:
+	var work := game.get("travail") as Node
+	var out: Array[String] = []
+	for what in need(item):
+		var gap := int(need(item)[what]) - int(work.get(what))
+		if gap > 0:
+			out.append("%d %s" % [gap, "de fer" if what == "fer" else "planches"])
+	return " et ".join(PackedStringArray(out))
+
+
+func cost_text(item: Array) -> String:
+	var out: Array[String] = []
+	if int(item[3]) > 0:
+		out.append("%d ferraille" % int(item[3]) if need(item).size() > 0 else str(int(item[3])))
+	for what in need(item):
+		out.append("%d %s" % [int(need(item)[what]), "fer" if what == "fer" else "planches"])
+	return " + ".join(PackedStringArray(out))
 
 
 func label(item: Array) -> String:
@@ -203,11 +269,12 @@ func label(item: Array) -> String:
 
 func _refresh() -> void:
 	var money := int(game.get("ferraille"))
-	var out := "[b]MAGASIN DE LA BASE[/b]      [color=#ffd24a]Ferraille : %d[/color]\n" % money
-	out += "[color=#9aa4ad]A/D : rayon   ·   W/S : choisir   ·   E : acheter   ·   T : modifier   ·   Échap : fermer[/color]\n\n"
-	var names: Array = RAYONS.keys()
-	for i in range(names.size()):
-		out += "[b][color=#ffffff][%s][/color][/b]  " % names[i] if i == rayon else "[color=#7b848c]%s[/color]  " % names[i]
+	var work := game.get("travail") as Node
+	var out := "[b]%s[/b]      [color=#ffd24a]Ferraille : %d   ·   Planches : %d   ·   Fer : %d[/color]\n" % ["CHANTIER DU CAMP 54" if village < 0 else "MAGASIN DE LA BASE", money, int(work.get("bois")), int(work.get("fer"))]
+	out += "[color=#9aa4ad]A/D : rayon   ·   W/S : choisir   ·   E : acheter%s   ·   Échap : fermer[/color]\n\n" % ("" if village < 0 else "   ·   T : modifier")
+	var titles := names()
+	for i in range(titles.size()):
+		out += "[b][color=#ffffff][%s][/color][/b]  " % titles[i] if i == rayon else "[color=#7b848c]%s[/color]  " % titles[i]
 	out += "\n\n"
 	var list := items()
 	for i in range(list.size()):
@@ -216,7 +283,10 @@ func _refresh() -> void:
 		if owned(item):
 			out += "%s[color=#565b61]%s   déjà à toi[/color]\n" % [mark, label(item)]
 		else:
-			var color := "#4be36a" if money >= int(item[3]) else "#ff5a4d"
-			out += "%s%s   [color=%s]%d[/color]\n" % [mark, label(item), color, int(item[3])]
-	out += "\n[color=#9aa4ad]Arme en main : %s[/color]\n[color=#ffe27a]%s[/color]" % [_weapon()["name"], note]
+			var color := "#4be36a" if money >= int(item[3]) and lacking(item) == "" else "#ff5a4d"
+			out += "%s%s   [color=%s]%s[/color]\n" % [mark, label(item), color, cost_text(item)]
+	var under := "Arme en main : %s" % _weapon()["name"]
+	if ["OUTILS", "DÉFENSES", "FERME"].has(titles[rayon]):
+		under = String((game.get("batir") as Node).call("summary", village))
+	out += "\n[color=#9aa4ad]%s[/color]\n[color=#ffe27a]%s[/color]" % [under, note]
 	text.text = out

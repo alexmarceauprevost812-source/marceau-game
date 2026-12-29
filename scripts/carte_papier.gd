@@ -229,6 +229,11 @@ func _draw_sheet() -> void:
 	for road in (world.get("ROADS") as Array):
 		for i in range((road as Array).size() - 1):
 			sheet.draw_dashed_line(spot(road[i]), spot(road[i + 1]), Color(BROWN, 0.85), 2.0, 9.0, true, true)
+	# Nos champs clôturés, dessinés à mesure qu'on bûche
+	var work := game.get("travail") as Node
+	if work != null:
+		for wire in work.call("wires_on_map"):
+			sheet.draw_line(spot(wire[0]), spot(wire[1]), GREEN, 2.0, true)
 	taken.clear()
 	taken.append(Rect2(spot(Vector3(-545, 0, rz)) + Vector2(0, -28), Vector2(110, 18)))
 	_draw_places(true)

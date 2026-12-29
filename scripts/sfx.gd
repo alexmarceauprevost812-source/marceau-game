@@ -13,6 +13,7 @@ static func prepare() -> void:
 	siren(1.5, 5.0)            # alarme d'un village
 	gunshot(0.35, 60.0, 0.5)   # tourelle du blindé
 	gunshot(1.6, 34.0, 0.25)   # explosion du blindé
+	gunshot(0.9, 48.0, 0.12)   # un arbre qui tombe
 
 
 static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:

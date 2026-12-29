@@ -250,19 +250,26 @@ static func forme(nom: String) -> Mesh:
 	return _formes.get(nom)
 
 
-static func sapins(parent: Node3D, spots: Array[Transform3D]) -> void:
+static func sapins(parent: Node3D, spots: Array[Transform3D]) -> Array:
 	# Remplace les cônes : 4 sortes de sapins, tournés au hasard, dessinés d'un coup (MultiMesh)
 	var noms := ["sapin_a", "sapin_b", "sapin_a", "sapin_d", "sapin_c", "sapin_b", "sapin_d"]
+	# Renvoie, pour chaque sapin : [sorte, MultiMesh, numéro dedans, angle], pour pouvoir l'abattre
 	var par_sorte := {}
+	var suivi: Array = []
 	for t in spots:
 		var cle := int(absf(t.origin.x * 13.1 + t.origin.z * 7.7))
 		var nom: String = noms[cle % noms.size()]
 		var tourne := Transform3D(t.basis.rotated(Vector3.UP, float(cle % 628) * 0.01), t.origin)
 		if not par_sorte.has(nom):
 			par_sorte[nom] = []
+		suivi.append([nom, null, (par_sorte[nom] as Array).size(), float(cle % 628) * 0.01])
 		(par_sorte[nom] as Array).append(tourne)
 	for nom in par_sorte:
-		_semer(parent, forme(nom), par_sorte[nom], true)
+		var mm := _semer(parent, forme(nom), par_sorte[nom], true)
+		for s in suivi:
+			if s[0] == nom:
+				s[1] = mm
+	return suivi
 
 
 static func touffes(parent: Node3D, centre: Vector3, rayon: float, nombre: int, graine: int = 1, libre: Callable = Callable()) -> void:
@@ -288,9 +295,9 @@ static func touffes(parent: Node3D, centre: Vector3, rayon: float, nombre: int, 
 	_semer(parent, forme("touffe_haute"), hautes, false)
 
 
-static func _semer(parent: Node3D, mesh: Mesh, places: Array, ombre: bool) -> void:
+static func _semer(parent: Node3D, mesh: Mesh, places: Array, ombre: bool) -> MultiMesh:
 	if mesh == null or places.is_empty():
-		return
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -302,6 +309,7 @@ static func _semer(parent: Node3D, mesh: Mesh, places: Array, ombre: bool) -> vo
 	if not ombre:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mmi)
+	return mm
 
 
 # ---------------------------------------------------------------- en dedans

@@ -24,6 +24,8 @@ const MapScript := preload("res://scripts/map_view.gd")
 const EtabliScript := preload("res://scripts/etabli.gd")
 const Decor := preload("res://scripts/decor.gd")
 const SoirScript := preload("res://scripts/soir.gd")
+const TravailScript := preload("res://scripts/travail.gd")
+const BatirScript := preload("res://scripts/batir.gd")
 const MagasinScript := preload("res://scripts/magasin.gd")
 const MAX_ENEMIES := 6
 
@@ -105,6 +107,8 @@ var village_left: Array[int] = []    # ennemis de la garnison encore en vie (-1 
 var by_player: bool = true           # le dernier ennemi tombé l'a été par le joueur ou son équipe (pas par l'autre camp)
 var here_village: int = -1           # village où se trouve le joueur
 var magasin: Control
+var travail: Node3D               # bûcher, piocher, clôtures, camion (scripts/travail.gd)
+var batir: Node3D                 # maisons réparées, défenses, ferme (scripts/batir.gd)
 const BED_TIME := 4.0             # secondes couché pour retrouver toute sa santé
 var in_bed: bool = false
 var map_view: Control
@@ -169,6 +173,14 @@ func _ready() -> void:
 	player.position = Vector3(0.4, 1.0, 44.0)
 	add_child(player)
 	player.connect("weapon_taken", _on_weapon_taken)
+	travail = TravailScript.new()
+	travail.set("game", self)
+	add_child(travail)
+	batir = BatirScript.new()
+	batir.set("game", self)
+	add_child(batir)
+	travail.call("restore", loaded.get("travail", {}))
+	batir.call("restore", loaded.get("batir", {}))
 	_warm_up()
 
 	# Début de partie : on est dans une tente, la sirène hurle, l'arme est dehors dans la cage
@@ -715,7 +727,7 @@ func _physics_process(delta: float) -> void:
 		get_tree().root.remove_meta("story_seen")
 		get_tree().reload_current_scene()
 		return
-	if magasin.visible or in_bed or resting:
+	if magasin.visible or in_bed or resting or bool(travail.get("busy")):
 		return
 	_update_base(delta)
 	_check_late()
@@ -729,7 +741,7 @@ func _physics_process(delta: float) -> void:
 	if shop_near():
 		hud.call("set_hint", "E : magasin   ·   T : modifier tes armes")
 		if Input.is_action_just_pressed("interact") and not etabli.visible and float(magasin.get("cooldown")) <= 0.0:
-			magasin.call("open")
+			magasin.call("open", int(world.call("village_index_at", player.global_position, 0.0)))
 		return
 	var bed := _bed_near()
 	if bed != null:
@@ -762,7 +774,9 @@ func _physics_process(delta: float) -> void:
 			best = d
 			nearest = i
 	if nearest < 0:
-		hud.call("set_hint", "")
+		# Rien à prendre : une maison à réparer, un arbre à bûcher, une roche à piocher ?
+		if not bool(batir.call("offer")) and not bool(travail.call("offer")):
+			hud.call("set_hint", "")
 		return
 	var pick: Dictionary = pickups[nearest]
 	if String(pick["mod"]) == "coffre":
@@ -979,7 +993,7 @@ func _warm_up() -> void:
 		tag.no_depth_test = over
 		tag.outline_size = 12
 		stage.add_child(tag)
-	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun]:
+	for scene in [EnemyScript.ZombieModel, EnemyScript.SoldierModel, EnemyScript.SoldierGun, TravailScript.HeroModel, BatirScript.CowModel, TravailScript.TruckModel]:
 		stage.add_child((scene as PackedScene).instantiate())
 	stage.add_child(CampBase.new())
 	for scene in [BookModel, DomeModel]:
@@ -1056,7 +1070,9 @@ func _spawn_enemy() -> void:
 			break
 		pos = _free_spot(player.global_position, 45.0, 85.0)
 	# De plus en plus de soldats au fil des jours
-	var e := _make_enemy(pos, rng.randf() < minf(0.5, 0.15 + day * 0.05), player)
+	# (presque jamais dans un secteur repris)
+	var odds := 0.04 if secured(player.global_position) else minf(0.5, 0.15 + day * 0.05)
+	var e := _make_enemy(pos, rng.randf() < odds, player)
 	e.connect("died", _on_enemy_died)
 
 
@@ -1073,6 +1089,9 @@ func _enemy_target() -> int:
 	# Un village repris est une base : plus personne n'y rôde
 	if is_instance_valid(player) and _in_base(player.global_position):
 		return 0
+	# Secteur repris : on peut y travailler, les infectés y viennent rarement (décidé par Alex)
+	if is_instance_valid(player) and secured(player.global_position):
+		return 1 if clock < day_length else 3
 	# Les villages attirent plus d'ennemis, et de plus en plus chaque jour
 	if is_instance_valid(player) and String(world.call("village_at", player.global_position)) != "":
 		count += 2 + day
@@ -1172,6 +1191,14 @@ func _gain(what: String) -> void:
 func _in_base(p: Vector3) -> bool:
 	var i := int(world.call("village_index_at", p, 0.0))
 	return i >= 0 and i < village_state.size() and village_state[i] == 2
+
+
+func secured(p: Vector3) -> bool:
+	# Les alentours d'un village repris ; ceux du Camp 54 une fois Sainte-Aurore reprise
+	var i := int(world.call("village_index_at", p, 70.0))
+	if i >= 0 and village_state[i] == 2:
+		return true
+	return village_state[0] == 2 and p.distance_to(CAMP_POS) < 130.0
 
 
 func village_survivors_left(i: int) -> int:
@@ -1678,7 +1705,7 @@ func _refresh_campaign() -> void:
 	elif t < 1.0:
 		phase = "Soir"
 	hud.call("set_day", "Jour %d  ·  %s  ·  %s  ·  Niveau %d%s" % [day, game_time(), phase, level(), "  ·  DÉMO" if DEMO else ""])
-	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d   ·   Ferraille : %d" % [refugees, builders, guards, team, ferraille])
+	hud.call("set_camp", "Camp 54 : %d réfugiés · %d bâtisseurs · %d gardes\nÉquipe : %d   ·   Ferraille : %d%s" % [refugees, builders, guards, team, ferraille, travail.call("stock_text") if travail != null else ""])
 	if camp_sign:
 		camp_sign.text = "CAMP 54"
 
@@ -1924,6 +1951,8 @@ func open_book() -> void:
 
 	# Sauvegarde : la partie reprendra au matin du jour suivant
 	xp += 100   # une journée de plus de survie
+	travail.call("collect_all")
+	batir.call("night")
 	var report := _day_report()
 	save_game(day + 1)
 
@@ -1945,6 +1974,7 @@ func open_book() -> void:
 	# Le matin se lève : nouvelle journée, plus dure que la précédente
 	day += 1
 	clock = 0.0
+	travail.call("morning")
 	night_announced = false
 	for i in range(alarm_state.size()):
 		if alarm_state[i] != 0:
@@ -2011,6 +2041,7 @@ func _day_report() -> Dictionary:
 	]
 	for title in today_villages:
 		lines.append("Village repris : %s" % title)
+	lines.append_array(batir.call("report"))
 	lines.append_array([
 		"Villages libres : %d sur %d" % [freed_count(), village_state.size()],
 		"Camps ennemis détruits : %d sur %d" % [cleared_count(), camp_state.size()],
@@ -2023,6 +2054,8 @@ func _day_report() -> Dictionary:
 		"La nuit, personne ne nous voit.",
 		"Pour notre pays, pour nos frères.",
 	])
+	while lines.size() > 18 and lines.has(""):
+		lines.erase("")      # beaucoup à raconter : on serre les lignes
 	var tomorrow := ""
 	if not plan.is_empty():
 		tomorrow = String((world.get("places") as Array)[plan[0]]["name"])
@@ -2038,6 +2071,7 @@ func save_game(next_day: int) -> void:
 		"base": [base.position.x, base.position.z] if is_instance_valid(base) else [],
 		"sites": site_state, "camps": camp_state, "villages": village_state, "ferraille": ferraille, "plan": plan, "discovered": discovered, "taken": taken,
 		"weapons": player.call("weapons_state"), "elite_mods": elite_mods,
+		"travail": travail.call("state"), "batir": batir.call("state"),
 		"piece_stock": player.get("piece_stock"), "mag_stock": player.get("mag_stock"), "acc_stock": player.get("acc_stock"), "armor": player.get("armor"), "plates": player.get("plates"),
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)

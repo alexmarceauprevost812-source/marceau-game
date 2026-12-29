@@ -48,7 +48,11 @@ const RIVER_Z := -530.0
 const HIDDEN_CABIN := Vector3(-470, 0, -1055)   # le chalet caché, au pied des montagnes du nord-ouest
 const HAMLET := Vector3(-485, 0, -640)          # le hameau de maisons-buttes
 # Ajoutés après coup : la forêt les évite sans que le reste du monde change (sauvegardes)
-const LATE_CLEAR: Array = [[Vector3(-470, 0, -1058.2), 13.0], [Vector3(-485, 0, -640), 42.0]]
+const FARM := Vector3(-44, 0, 40)                # la ferme du Camp 54 (scripts/batir.gd)
+# Grosses roches à fer : trois près du Camp 54, puis deux par village (ajoutées dans build)
+const CAMP_ROCKS: Array[Vector3] = [Vector3(-36, 0, 4), Vector3(30, 0, -12), Vector3(-30, 0, -20)]
+const LATE_CLEAR: Array = [[Vector3(-470, 0, -1058.2), 13.0], [Vector3(-485, 0, -640), 42.0], [FARM, 20.0],
+	[Vector3(-36, 0, 4), 5.0], [Vector3(30, 0, -12), 5.0], [Vector3(-30, 0, -20), 5.0]]
 
 var rng := RandomNumberGenerator.new()
 var cache: Dictionary = {}
@@ -63,6 +67,9 @@ var chests: Array[Dictionary] = []        # {"pos", "model"} : coffres à ouvrir
 var places: Array[Dictionary] = []        # {"name", "type", "pos"} : tous les lieux à découvrir
 var clearings: Array = []                 # [centre, rayon] : là où la forêt ne pousse pas
 var trails: Array = []                    # [a, b] : sentiers gardés dégagés
+var trees: Array[Dictionary] = []         # {"pos", "size", "yaw", "sort", "mm", "index", "shape"} : sapins qu'on peut abattre
+var rock_spots: Array[Vector3] = []       # grosses roches à fer (scripts/travail.gd)
+var houses: Array[Dictionary] = []        # {"village", "pos", "door", "windows", "boards"} : maisons à réparer (scripts/batir.gd)
 var hidden_cabin: Node3D                  # chalet caché (scripts/chalet.gd)
 var cabin_count: int = 0
 var landmark_count: int = 0
@@ -101,6 +108,10 @@ func build() -> void:
 	Hopital.new().build(self)
 	_hidden_cabin()
 	_hamlet()
+	rock_spots.append_array(CAMP_ROCKS)
+	for v in VILLAGES:
+		for at in [Vector3(-54, 0, -36), Vector3(54, 0, 40)]:
+			rock_spots.append((v["center"] as Vector3) + (at as Vector3))
 
 
 # ---------------------------------------------------------------- briques de construction
@@ -575,16 +586,17 @@ func _car(pos: Vector3, yaw: float, color: Color) -> void:
 			cyl(g, Vector3(x, 0.34, z), 0.34, 0.24, tire, false, -1.0, Vector3(0, 0, PI * 0.5))
 
 
-func _window(g: Node3D, pos: Vector3, yaw: float, lit: bool) -> void:
+func _window(g: Node3D, pos: Vector3, yaw: float, lit: bool) -> MeshInstance3D:
 	var frame := mat(Color(0.92, 0.92, 0.9), 0.8)
 	var glass := mat(Color(0.95, 0.8, 0.45), 0.3, 0.0, 0.9) if lit else mat(Color(0.12, 0.17, 0.22), 0.15, 0.4)
 	box(g, pos, Vector3(1.3, 1.4, 0.06), frame, false, Vector3(0, yaw, 0))
 	var out := Vector3(0, 0, 0.03).rotated(Vector3.UP, yaw)
-	box(g, pos + out, Vector3(1.1, 1.2, 0.06), glass, false, Vector3(0, yaw, 0))
+	var pane := box(g, pos + out, Vector3(1.1, 1.2, 0.06), glass, false, Vector3(0, yaw, 0))
 	box(g, pos + out * 1.5, Vector3(0.05, 1.2, 0.06), frame, false, Vector3(0, yaw, 0))
+	return pane
 
 
-func _house(pos: Vector3, yaw: float, with_phone: bool = false) -> void:
+func _house(pos: Vector3, yaw: float, with_phone: bool = false, village: int = -1) -> void:
 	# Maison de village : revêtement de couleur, toit de tôle, galerie, cheminée
 	var walls := [Color(0.88, 0.87, 0.82), Color(0.62, 0.72, 0.78), Color(0.83, 0.76, 0.5), Color(0.55, 0.26, 0.2), Color(0.6, 0.62, 0.6), Color(0.45, 0.55, 0.42)]
 	var roofs := [Color(0.16, 0.17, 0.2), Color(0.5, 0.14, 0.12), Color(0.15, 0.32, 0.24), Color(0.55, 0.57, 0.6)]
@@ -605,10 +617,12 @@ func _house(pos: Vector3, yaw: float, with_phone: bool = false) -> void:
 	# Porte et fenêtres de façade (la façade regarde +Z, vers la rue)
 	var front := d * 0.5 + 0.03
 	var door_x := rng.randf_range(-1.0, 1.0)
+	var door: MeshInstance3D = null
+	var panes: Array = []
 	if with_phone:
 		_phone_room(g, w, d, h, door_x, wall)
 	else:
-		box(g, Vector3(door_x, 1.45, front), Vector3(1.0, 2.1, 0.08), mat(Color(0.3, 0.16, 0.1), 0.7), false)
+		door = box(g, Vector3(door_x, 1.45, front), Vector3(1.0, 2.1, 0.08), mat(Color(0.3, 0.16, 0.1), 0.7), false)
 		box(g, Vector3(door_x, 2.55, front), Vector3(1.2, 0.1, 0.1), trim, false)
 	for f in range(floors):
 		var y := 2.0 + f * 3.0
@@ -616,9 +630,19 @@ func _house(pos: Vector3, yaw: float, with_phone: bool = false) -> void:
 			var x: float = sx * w * 0.3
 			if f == 0 and absf(x - door_x) < 1.4:
 				x = sx * w * 0.38
-			_window(g, Vector3(x, y, front), 0.0, rng.randf() < 0.18)
+			panes.append(_window(g, Vector3(x, y, front), 0.0, rng.randf() < 0.18))
 		_window(g, Vector3(w * 0.5 + 0.03, y, 0), PI * 0.5, false)
 		_window(g, Vector3(-w * 0.5 - 0.03, y, 0), -PI * 0.5, false)
+	if door != null and village >= 0:
+		# Maison abandonnée : des planches clouées sur la porte et une fenêtre, jusqu'à la réparation
+		var boards := Node3D.new()
+		g.add_child(boards)
+		var old := mat(Color(0.4, 0.33, 0.25), 1.0)
+		var pane := panes[0] as Node3D
+		for b in [[door_x, 1.2, 0.35], [door_x, 1.75, -0.28], [pane.position.x, 1.75, 0.2], [pane.position.x, 2.3, -0.15]]:
+			var plank := box(boards, Vector3(float(b[0]), float(b[1]), front + 0.12), Vector3(1.7, 0.18, 0.04), old, false, Vector3(0, 0, float(b[2])))
+			plank.visibility_range_end = 90.0
+		houses.append({"village": village, "pos": to_world(g, Vector3(door_x, 0, front + 1.2)), "door": door, "windows": panes, "boards": boards})
 	# Galerie couverte
 	if rng.randf() < 0.65:
 		var pw := w * 0.75
@@ -822,10 +846,10 @@ func _village(index: int) -> void:
 	# Maisons des deux côtés de la rue principale
 	for z in [-42.0, -28.0, -14.0, 14.0, 28.0, 42.0]:
 		var hz: float = z
-		_house(c + Vector3(13.5, 0, hz), -PI * 0.5)
-		_house(c + Vector3(-13.5, 0, hz), PI * 0.5, hz == 14.0)   # la maison du téléphone, près de la sirène
-	_house(c + Vector3(-36, 0, -12), 0.0)
-	_house(c + Vector3(36, 0, 12), PI)
+		_house(c + Vector3(13.5, 0, hz), -PI * 0.5, false, index)
+		_house(c + Vector3(-13.5, 0, hz), PI * 0.5, hz == 14.0, index)   # la maison du téléphone, près de la sirène
+	_house(c + Vector3(-36, 0, -12), 0.0, false, index)
+	_house(c + Vector3(36, 0, 12), PI, false, index)
 	# Bâtiments propres à chaque village
 	var a_pos := c + Vector3(36, 0, -14)
 	var b_pos := c + Vector3(-36, 0, 14)
@@ -1157,6 +1181,7 @@ func _undergrowth() -> void:
 func _forest() -> void:
 	# Des centaines de sapins, dessinés d'un seul coup pour rester fluide
 	var spots: Array[Transform3D] = []
+	var shapes: Array = []      # tronc solide de chaque sapin (null hors du pays)
 	var trunks := StaticBody3D.new()
 	add_child(trunks)
 	for attempt in range(13000):
@@ -1171,6 +1196,7 @@ func _forest() -> void:
 		if not kept:
 			continue
 		spots.append(Transform3D(Basis.from_scale(Vector3(s, s, s)), p))
+		shapes.append(null)
 		if p.x > MIN_X and p.x < MAX_X and p.z > MIN_Z and p.z < MAX_Z:
 			var cs := CollisionShape3D.new()
 			var shape := CylinderShape3D.new()
@@ -1179,7 +1205,12 @@ func _forest() -> void:
 			cs.shape = shape
 			cs.position = p + Vector3(0, 2.0, 0)
 			trunks.add_child(cs)
-	Decor.sapins(self, spots)
+			shapes[-1] = cs
+	var drawn: Array = Decor.sapins(self, spots)
+	for i in range(spots.size()):
+		if shapes[i] != null:
+			trees.append({"pos": spots[i].origin, "size": spots[i].basis.get_scale().x, "yaw": drawn[i][3],
+				"sort": drawn[i][0], "mm": drawn[i][1], "index": drawn[i][2], "shape": shapes[i]})
 
 
 func _poles() -> void:

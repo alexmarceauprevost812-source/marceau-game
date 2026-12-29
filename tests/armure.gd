@@ -63,7 +63,7 @@ func _initialize() -> void:
 	var shop: Control = main.get("magasin")
 	main.set("ferraille", 100)
 	shop.call("open")
-	shop.call("change", -1)
+	shop.call("change", (shop.call("names") as Array).find("PROTECTION"))
 	await _wait(3)
 	await _shot("magasin")
 	_check("achat d'une plaque : 20", bool(shop.call("buy")) and int(main.get("ferraille")) == 80 and int(player.get("plates")) == 1)
