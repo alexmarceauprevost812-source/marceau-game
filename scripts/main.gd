@@ -789,6 +789,7 @@ func _apply_elite(windex: int, kind: String) -> void:
 			w["recoil"] = float(w["recoil"]) * 0.5
 			w["kick"] = float(w["kick"]) * 0.6
 	(w["mods"] as Array).append(ELITE_MODS[kind][0])
+	player.call("attach_elite", windex, kind)
 	if not elite_mods.has(str(windex)):
 		elite_mods[str(windex)] = []
 	(elite_mods[str(windex)] as Array).append(kind)

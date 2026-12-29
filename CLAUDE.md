@@ -46,9 +46,17 @@ Jeu de tir à la première personne en 3D, fait avec Godot 4.8 et GDScript. Prot
 
 ## Partage du travail (décidé par Alex)
 
-- L'autre Claude s'occupe des armes et de la magie : `scripts/player.gd`, `scripts/weapon_models.gd`, `scripts/fireball.gd`, `scripts/sfx.gd`.
-- Ce Claude-ci s'occupe de la carte : `scripts/world.gd`, et du reste de `scripts/main.gd`.
-- Avant de toucher un fichier de l'autre, le dire à Alex. Toujours relancer `tests/smoke.gd` après un changement.
+- L'autre Claude (chat) fait les modèles : armes, mains, pièces, animations, images. Il pousse sur la branche `supabase`, dossier `references/` (guide : `references/pieces_3d/LISEZ_MOI_CLAUDE_CODE.md`).
+- Ce Claude-ci (Claude Code) fait la carte, tout le code, les scènes et Git, sur la branche `mon-fps`. C'est lui qui branche les modèles dans le jeu.
+- Toujours relancer `tests/smoke.gd` après un changement.
+
+## Modèles 3D branchés
+
+- Copiés de la branche `supabase` vers `assets/armes/` et `assets/voix/` (avec `git ls-tree` + `git cat-file blob`, car `git show` échoue sur les chemins trop longs).
+- **Mitraillette Résistance** = `arme_1940_mitraillette_metal_fps.glb` (arme + mains à squelette). Animations : `tir` à chaque coup, `recharge_speciale` au calme, `recharge_combat` avec cri de guerre (`assets/voix/`) si un ennemi est à moins de 30 m. Sans le fichier, le jeu retombe sur le modèle construit par code.
+- Accessoires (`accessoires_armes.glb`) posés sur `attache_viseur`, `attache_poignee`, `attache_silencieux`. Pièces d'élite (`ameliorations_elite.glb`) : voir `attach_elite` dans `player.gd`.
+- Les trois autres armes du jeu sont encore construites par code. Pas encore branchés : mitraillette bois, pliante 1940, perforée 1950, `mains_magie_fps.glb`, camouflages `camo_*.png`.
+- `tests/arme3d.gd` enregistre des images de l'arme 3D ; `tests/inspecte.gd` affiche les noeuds et animations d'un .glb.
 
 ## Organisation
 

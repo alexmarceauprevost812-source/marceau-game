@@ -59,6 +59,7 @@ var recoil_recover: float = 0.0  # part du recul de la caméra qui redescend tou
 var bob_time: float = 0.0
 var since_hit: float = 0.0
 var dead: bool = false
+var cry_count: int = 0
 var unlocked_skins: Array = [0, 1]   # peintures trouvées (les autres sont des cannes à ramasser)
 var frozen: bool = false   # vrai pendant le repos au camp de survie
 var sounds: Dictionary = {}
@@ -160,6 +161,15 @@ func _add_weapon(built: Dictionary, data: Dictionary) -> void:
 	data["model"] = model
 	data["mats"] = built["mats"]
 	data["mag_node"] = built["mag_node"]
+	if built.has("glb"):
+		# Modèle 3D fait par l'autre Claude : arme, mains et animations
+		data["glb"] = built["glb"]
+		data["anim"] = built["anim"]
+		data["muzzle"] = Vector3(0, 0.0, -0.47)
+		data["top"] = Vector3(0, 0.02, -0.105)
+		data["under"] = Vector3(0, -0.017, -0.345)
+		data["hold"] = Vector3(-0.015, -0.015, -0.06)
+		data["reload"] = 3.2
 	data["ammo"] = data["mag"]
 	# Chargeurs de rechange : chacun garde ses balles. Un chargeur vidé reste en stock.
 	var spare: Array = []
@@ -177,7 +187,10 @@ func _add_weapon(built: Dictionary, data: Dictionary) -> void:
 func _define_weapons() -> void:
 	var models := WeaponModels.new()
 	# kick = recul visuel, recoil = montée de la caméra, spread = dispersion (radians)
-	_add_weapon(models.build_smg(), {
+	var smg := _load_glb_weapon("res://assets/armes/arme_1940_mitraillette_metal_fps.glb")
+	if smg.is_empty():
+		smg = models.build_smg()   # modèle de secours, construit par code
+	_add_weapon(smg, {
 		"name": "Mitraillette Résistance", "era": "1940", "damage": 17, "interval": 0.11,
 		"auto": true, "mag": 32, "reserve": 160, "reload": 2.1,
 		"kick": 0.03, "recoil": 0.01, "spread": 0.02, "bolt": false, "shell": true,
@@ -205,6 +218,155 @@ func _define_weapons() -> void:
 		"muzzle": Vector3(0, 0.0, -0.54), "top": Vector3(0, 0.058, 0.12), "under": Vector3(0, -0.046, -0.2), "hold": Vector3(0.01, -0.01, -0.08), "sound": "shot_2040",
 		"tracer": Color(0.2, 0.9, 1.0),
 	})
+
+
+func _load_glb_weapon(path: String) -> Dictionary:
+	# Charge une arme 3D (fichier _fps.glb : arme + mains avec squelette + animations).
+	# Toutes les armes de ce genre ont les mêmes noms de noeuds et d'animations.
+	if not ResourceLoader.exists(path):
+		return {}
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return {}
+	var root := scene.instantiate() as Node3D
+	var gun := root.get_child(0) as Node3D
+	var anim := root.get_node_or_null("AnimationPlayer") as AnimationPlayer
+	if gun == null or anim == null:
+		root.free()
+		return {}
+	# Une copie du matériau de l'arme, pour pouvoir la repeindre sans toucher aux mains
+	var paints: Array = []
+	var copies := {}
+	for child in gun.get_children():
+		var mesh := child as MeshInstance3D
+		if mesh == null or mesh.name == "flash_tir":
+			continue
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for surface in range(mesh.get_surface_override_material_count()):
+			var original := mesh.get_active_material(surface) as StandardMaterial3D
+			if original == null:
+				continue
+			if not copies.has(original):
+				var copy := original.duplicate() as StandardMaterial3D
+				copy.set_meta("orig", copy.albedo_color)
+				copies[original] = copy
+				paints.append(copy)
+			mesh.set_surface_override_material(surface, copies[original])
+	return {"model": root, "mats": {1: paints, 2: []}, "mag_node": null, "glb": gun, "anim": anim}
+
+
+func _take_piece(file: String, piece: String) -> Node3D:
+	# Sort une seule pièce d'un fichier d'accessoires (pas les autres)
+	var scene := load("res://assets/armes/%s.glb" % file) as PackedScene
+	if scene == null:
+		return null
+	var all := scene.instantiate()
+	var node := all.get_node_or_null(piece) as Node3D
+	if node != null:
+		all.remove_child(node)
+		node.owner = null
+	all.free()
+	return node
+
+
+func _attach_piece(w: Dictionary, file: String, piece: String, where: String, tag: String) -> void:
+	# Pose une pièce sur l'arme 3D : sur un point d'attache, ou sur l'arme elle-même si where est vide
+	var gun := w["glb"] as Node3D
+	var parent := gun if where == "" else gun.get_node_or_null(where) as Node3D
+	var node := _take_piece(file, piece)
+	if parent == null or node == null:
+		return
+	node.position = Vector3.ZERO
+	for m in node.find_children("*", "MeshInstance3D", true, false) + [node]:
+		if m is MeshInstance3D:
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	w[tag] = node
+
+
+func _hide_part(w: Dictionary, part: String) -> void:
+	var node := (w["glb"] as Node3D).get_node_or_null(part) as Node3D
+	if node != null:
+		node.visible = false
+
+
+func _glb_mod(w: Dictionary, kind: String) -> void:
+	# Les mêmes pièces qu'avant, mais avec les vrais modèles 3D posés sur les points d'attache
+	match kind:
+		"viseur":
+			w["spread"] = float(w["spread"]) * 0.5
+			if not w.has("piece_lunette"):
+				_attach_piece(w, "accessoires_armes", "viseur_point_rouge", "attache_viseur", "piece_viseur")
+		"poignee":
+			w["recoil"] = float(w["recoil"]) * 0.6
+			w["kick"] = float(w["kick"]) * 0.7
+			_attach_piece(w, "accessoires_armes", "poignee_verticale", "attache_poignee", "piece_poignee")
+		"chargeur":
+			w["mag"] = int(round(float(w["mag"]) * 1.5))
+			w["ammo"] = w["mag"]
+		"silencieux":
+			w["silenced"] = true
+			_hide_part(w, "flash_tir")
+			if not w.has("piece_canon"):
+				_attach_piece(w, "accessoires_armes", "silencieux", "attache_silencieux", "piece_silencieux")
+				w["muzzle"] = (w["muzzle"] as Vector3) + Vector3(0, 0, -0.19)
+
+
+func attach_elite(index: int, kind: String) -> void:
+	# Pose le modèle 3D d'une amélioration d'élite (les chiffres sont changés ailleurs)
+	var w: Dictionary = weapons[index]
+	if not w.has("glb"):
+		return
+	match kind:
+		"elite_canon":
+			# Remplace le silencieux à l'écran (le tir reste étouffé si on en avait un)
+			if w.has("piece_silencieux"):
+				(w["piece_silencieux"] as Node3D).visible = false
+			else:
+				w["muzzle"] = (w["muzzle"] as Vector3) + Vector3(0, 0, -0.17)
+				var flash := (w["glb"] as Node3D).get_node_or_null("flash_tir") as Node3D
+				if flash != null:
+					flash.position.z -= 0.17
+			_attach_piece(w, "ameliorations_elite", "canon_lourd", "attache_silencieux", "piece_canon")
+		"elite_lunette":
+			if w.has("piece_viseur"):
+				(w["piece_viseur"] as Node3D).visible = false
+			_attach_piece(w, "ameliorations_elite", "lunette_precision", "attache_viseur", "piece_lunette")
+		"elite_detente":
+			var trigger := (w["glb"] as Node3D).get_node_or_null("detente") as Node3D
+			_attach_piece(w, "ameliorations_elite", "detente_rapide", "", "piece_detente")
+			if trigger != null and w.has("piece_detente"):
+				(w["piece_detente"] as Node3D).position = trigger.position
+			_hide_part(w, "detente")
+		"elite_crosse":
+			_attach_piece(w, "ameliorations_elite", "crosse_renforcee", "", "piece_crosse")
+			_hide_part(w, "crosse")
+			_hide_part(w, "collier")
+
+
+func _war_cry() -> void:
+	# Cri de guerre quand on recharge en plein combat
+	if dead or not is_inside_tree():
+		return
+	var files := ["res://assets/voix/cri_pays_freres.wav", "res://assets/voix/cri_on_lache_pas.wav"]
+	var path: String = files[cry_count % files.size()]
+	cry_count += 1
+	if not ResourceLoader.exists(path):
+		return
+	var voice := AudioStreamPlayer.new()
+	voice.stream = load(path) as AudioStream
+	voice.volume_db = -3.0
+	add_child(voice)
+	voice.play()
+	voice.finished.connect(voice.queue_free)
+
+
+func _in_combat() -> bool:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var enemy := e as Node3D
+		if enemy and enemy.global_position.distance_to(global_position) < 30.0:
+			return true
+	return false
 
 
 func _apply_skin(w: Dictionary, index: int) -> void:
@@ -256,6 +418,11 @@ func _select(index: int) -> void:
 			(w["mag_node"] as Node3D).visible = true
 	current = index
 	(weapons[current]["model"] as Node3D).visible = true
+	if weapons[current].has("anim"):
+		# Retour à la pose de repos (une recharge coupée ne doit pas rester figée)
+		var rest_anim := weapons[current]["anim"] as AnimationPlayer
+		rest_anim.play("tir")
+		rest_anim.advance(1.0)
 	reload_left = 0.0
 	cycle_left = 0.0
 	cooldown = 0.3
@@ -367,6 +534,13 @@ func apply_mod(kind: String) -> String:
 		return "Pièce inconnue."
 	if mods.has(names[kind]):
 		return "Cette arme a déjà cette pièce."
+	if w.has("glb"):
+		_glb_mod(w, kind)
+		mods.append(names[kind])
+		(w["mod_kinds"] as Array).append(kind)
+		_play("mag")
+		_refresh_hud()
+		return ""
 	var model := w["model"] as Node3D
 	var mk := WeaponModels.new()
 	mk.mats = {1: [], 2: []}
@@ -548,7 +722,7 @@ func _animate_weapon(w: Dictionary, delta: float) -> void:
 
 	# Rechargement : l'arme bascule, le chargeur disparaît puis revient
 	var mag_node := w["mag_node"] as Node3D
-	if reload_left > 0.0:
+	if reload_left > 0.0 and not w.has("anim"):
 		var p := 1.0 - reload_left / float(w["reload"])
 		var dip := sin(p * PI)
 		pos.y -= 0.07 * dip
@@ -584,6 +758,15 @@ func _start_reload(w: Dictionary) -> void:
 	var time := float(w["reload"])
 	reload_left = time
 	cycle_left = 0.0
+	if w.has("anim"):
+		# Arme 3D : animation de recharge ; en plein combat, la recharge avec le cri de guerre
+		var player_anim := w["anim"] as AnimationPlayer
+		var which := "recharge_combat" if _in_combat() else "recharge_speciale"
+		var rate := player_anim.get_animation(which).length / time
+		player_anim.stop()
+		player_anim.play(which, -1, rate)
+		if which == "recharge_combat":
+			get_tree().create_timer(2.95 / rate).timeout.connect(_war_cry)
 	_play_later("mag", time * 0.25)
 	_play_later("mag", time * 0.6)
 	_play_later("bolt", time * 0.88)
@@ -598,6 +781,10 @@ func _fire(w: Dictionary) -> void:
 	var muzzle: Vector3 = w["muzzle"]
 	var silenced := bool(w["silenced"])
 	_play("shot_silenced" if silenced else String(w["sound"]))
+	if w.has("anim"):
+		var shot := w["anim"] as AnimationPlayer
+		shot.stop()
+		shot.play("tir")
 
 	# Flamme et lueur au bout du canon
 	flash_light.position = muzzle + Vector3(0, 0, -0.1)
@@ -968,7 +1155,9 @@ func _refresh_hud() -> void:
 		var extra := String(SKINS[int(weapons[current]["skin"])]["name"])
 		var mods: Array = weapons[current]["mods"]
 		if not mods.is_empty():
-			extra += "\nPièces : " + ", ".join(PackedStringArray(mods))
+			# Quatre pièces par ligne, pour que le texte ne déborde pas
+			for start in range(0, mods.size(), 4):
+				extra += ("\nPièces : " if start == 0 else "\n") + ", ".join(PackedStringArray(mods.slice(start, start + 4)))
 		# État des chargeurs de rechange
 		var full := 0
 		var part := 0
